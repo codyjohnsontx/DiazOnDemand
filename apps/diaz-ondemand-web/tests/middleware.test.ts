@@ -1,5 +1,6 @@
 import type { NextFetchEvent } from 'next/server';
 import { NextRequest } from 'next/server';
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Syntactically valid, made-up Clerk keys: the publishable key decodes to a
@@ -19,6 +20,11 @@ async function loadMiddleware(comingSoon: 'true' | 'false') {
   vi.stubEnv('VOD_COMING_SOON', comingSoon);
   vi.stubEnv('NEXT_PUBLIC_VOD_COMING_SOON', comingSoon);
   return (await import('../middleware')).default;
+}
+
+async function loadMiddlewareModule() {
+  await loadMiddleware('false');
+  return import('../middleware');
 }
 
 async function run(comingSoon: 'true' | 'false', path: string, headers?: HeadersInit) {
@@ -105,5 +111,40 @@ describe('signed-out visitors', () => {
 
     expect(res?.status).toBe(200);
     expect(res?.headers.get('location')).toBeNull();
+  });
+});
+
+// GHSA-267c-6grr-h53f: App Router also serves a page through transport
+// variants - the RSC payload (`.rsc`) and segment prefetches
+// (`.segments/<segment>.segment.rsc`). A matcher that misses them lets those
+// requests reach the page without running middleware, so its auth check is
+// skipped. Both halves are asserted: Next's own compilation of `config.matcher`
+// must run middleware on each variant, and the middleware must then gate it.
+describe('App Router transport variants of protected paths', () => {
+  const transportVariants = [
+    '/account.rsc',
+    '/account/index.rsc',
+    '/account.segments/_tree.segment.rsc',
+    '/account/__PAGE__.segment.rsc',
+    '/admin/members.rsc',
+    '/admin.segments/members/_tree.segment.rsc',
+    '/journal.rsc',
+    '/favorites.segments/_tree.segment.rsc',
+    '/subscribe/success.rsc',
+  ];
+
+  it.each(transportVariants)('runs middleware on %s', async (path) => {
+    const { config } = await loadMiddlewareModule();
+
+    expect(unstable_doesMiddlewareMatch({ config, url: path })).toBe(true);
+  });
+
+  it.each(transportVariants)('does not let a signed-out request for %s through', async (path) => {
+    const res = await run('false', path, { rsc: '1', accept: '*/*', cookie: SIGNED_OUT_COOKIES });
+
+    // A non-page request is gated the same way as above: a rewrite to the
+    // 404 page, never a pass-through to the protected page's payload.
+    expect(res?.headers.get('x-middleware-next')).toBeNull();
+    expect(res?.headers.get('x-middleware-rewrite')).toMatch(/\/clerk_\d+$/);
   });
 });

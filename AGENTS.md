@@ -591,9 +591,9 @@ Three things that decide the answer and are easy to skip:
 - `pnpm audit` and OSV are necessary and not sufficient. Vercel publishes some advisories to
   the vercel/next.js repository before the global databases ingest them, so a clean audit can
   coexist with an unlisted critical - measured, not hypothetical. Querying that repository
-  directly is the step that catches those, and it is where both criticals open at the current
-  pin came from. Run the whole recipe, not part of it: "Checking a candidate version" in
-  README.md is the authoritative copy.
+  directly is the step that catches those, and it is where the two criticals open at the
+  previous 15.2.9 pin were first found. Run the whole recipe, not part of it: "Checking a
+  candidate version" in README.md is the authoritative copy.
 - `@clerk/nextjs` constrains `next` through its peer range. Read the installed package's
   `peerDependencies`; an unmet `next` peer in `pnpm install` output is the signal.
 
@@ -776,7 +776,7 @@ Measured on the current lockfile: two `@types/react` snapshot keys, `19.1.17` fo
 satisfying its peer. Two copies is the settled state here, not a regression - which is exactly
 why the `packageExtensions` block below is load-bearing rather than theoretical.
 
-`next@15.2.9`, `@clerk/nextjs@6.37.5`, `@clerk/clerk-react@5.60.2` and `@clerk/shared@3.45.1`
+`next@15.5.29`, `@clerk/nextjs@6.37.5`, `@clerk/clerk-react@5.60.2` and `@clerk/shared@3.45.1`
 each declare `react` as a peer but not `@types/react`, even though their shipped `.d.ts` files
 import React types. pnpm therefore links no `@types/react` beside them, and TypeScript falls
 through to pnpm's hoisted fallback store, `node_modules/.pnpm/node_modules/@types/react`,
