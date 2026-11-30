@@ -904,7 +904,9 @@ inside the 15.2 line. 15.5.29 is the lowest version that clears all 35.
 #### Why 15.5.29, and not lower
 
 The safe version is the intersection of these constraints, not the newest release. Each floor is
-the lowest version that satisfies that one constraint on the 15.5 line.
+the lowest release that satisfies that one constraint. Where an advisory was patched separately on
+each minor line, the floor is the 15.5 one; the rows floored at 15.2.3 are met by every 15.5
+release, and the `react` row by any 19.0 patch from 19.0.3 on.
 
 | Constraint                                                                                                                              | Floor   | Why it binds                                                                                                                                                                                                                                                                      |
 | --------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -929,7 +931,7 @@ under 66478.
 
 Nothing, measured 2026-11-30 with the recipe below: OSV returns no advisory for `next@15.5.29`,
 every vercel/next.js repository advisory whose range reaches the 15.5 line is patched at or below
-15.5.28, npm carries no deprecation for it, and `pnpm audit` lists no `next` row. That is a
+15.5.29, npm carries no deprecation for it, and `pnpm audit` lists no `next` row. That is a
 statement about that day, not about the version: the set against 15.2.9 grew by nine rows between
 2026-09-02 and 2026-11-29, so re-run the recipe rather than trusting this paragraph.
 
@@ -1015,8 +1017,9 @@ rows - three critical, eleven high, nineteen moderate, two low - whose highest 1
 31 critical and high rows of the 79 published repository advisories, and intersecting their ranges
 and `patched_versions` by hand, none covers 15.5.29. The rows whose ranges look open-ended (`>=15`,
 `<15.6.0-canary.61`) are React2Shell and its follow-ups, patched on the 15.5 line at 15.5.7 to
-15.5.10, and the newest rows to reach 15.5 (GHSA-2464-fhr4-w9xw, GHSA-p3m5-59mp-jv5r) stop at
-`<= 15.5.27`. Step 3 printed nothing for either version, which is what a version carrying no deprecation notice looks like; for a
+15.5.10, and the newest critical and high rows to reach 15.5 (GHSA-2464-fhr4-w9xw,
+GHSA-p3m5-59mp-jv5r) stop at `<= 15.5.27`. The three moderates in the first row of the table
+above, which step 2 does not print, are newer still and stop at `<= 15.5.28`. Step 3 printed nothing for either version, which is what a version carrying no deprecation notice looks like; for a
 superseded release it instead names the advisory blog. `pnpm audit` against the lockfile is still
 worth running, but it reads the same GitHub advisory database step 1 covers, so it is a
 cross-check rather than a fourth source.
