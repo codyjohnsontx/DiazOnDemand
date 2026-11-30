@@ -893,21 +893,28 @@ transport and never bypasses the signature check.
 
 `apps/diaz-ondemand-web` pins `next` exactly. `AGENTS.md` carries the rule; this section carries
 the evidence, so the next person moving the pin can re-derive it instead of guessing. **Current
-pin: 15.2.9.** `eslint-config-next`, which `next lint` loads through
+pin: 15.5.29.** `eslint-config-next`, which `next lint` loads through
 `apps/diaz-ondemand-web/.eslintrc.cjs`, is pinned to the same exact version and moves with it.
+`react` and `react-dom` are pinned to **19.0.9**, for the Clerk peer range in the table below.
 
-#### Why 15.2.9, and not lower
+The pin moved from 15.2.9 on 2026-11-30, decided in issue #67. 15.2.9 was affected by 35
+advisory-database rows that day (3 critical, 11 high, 19 moderate, 2 low), none of them fixable
+inside the 15.2 line. 15.5.29 is the lowest version that clears all 35.
 
-The safe version is the intersection of five constraints, not the newest release. Each floor is
-the lowest version that satisfies that one constraint on the 15.2 line.
+#### Why 15.5.29, and not lower
 
-| Constraint                                                                                                                                              | Floor  | Why it binds                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GHSA-9qr9-h5gf-34mp / CVE-2025-55182, named CVE-2025-66478 by Vercel - React2Shell, critical, CVSS 10.0, RCE in the RSC flight protocol                 | 15.2.6 | Vercel fails the build outright: "Vulnerable version of Next.js detected". This is the only advisory the deploy gate is keyed to. See the identifier note under this table before looking any of the three up.                                                                                                                          |
-| The 2025-12-11 follow-ups: CVE-2025-55183 (source code exposure) and CVE-2025-55184 (DoS), then the incomplete-fix CVE-2025-67779 / GHSA-5j59-xgg2-r9c4 | 15.2.8 | 15.2.8 is the floor for the group, but not for each member: 55183 and 55184 are both fixed at 15.2.7, and it is 67779 - the incomplete fix for 55184, introduced by 15.2.7 itself - that requires 15.2.8. That is also why npm security-deprecates 15.2.7 as well as 15.2.6, so a version clearing React2Shell can still be deprecated. |
-| GHSA-h25m-26qc-wcjf - high, App Router RSC request-deserialization DoS                                                                                  | 15.2.9 | The only one of the five that 15.2.8 does not satisfy, and therefore the reason the pin is 15.2.9.                                                                                                                                                                                                                                      |
-| CVE-2025-29927 - `x-middleware-subrequest` authorization bypass                                                                                         | 15.2.3 | `middleware.ts` is the app's only authorization boundary. Vercel-hosted deployments were architecturally not exploitable, because Vercel runs routing out of process, but the floor still holds for `next start` and local runs.                                                                                                        |
-| `@clerk/nextjs` 6.37.5 peer range on `next`                                                                                                             | 15.2.3 | `^13.5.7 \|\| ^14.2.25 \|\| ^15.2.3 \|\| ^16`. The previous pin, 15.1.7, did not satisfy it.                                                                                                                                                                                                                                            |
+The safe version is the intersection of these constraints, not the newest release. Each floor is
+the lowest release that satisfies that one constraint. Where an advisory was patched separately on
+each minor line, the floor is the 15.5 one; the rows floored at 15.2.3 are met by every 15.5
+release, and the `react` row by any 19.0 patch from 19.0.3 on.
+
+| Constraint                                                                                                                              | Floor   | Why it binds                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The advisory-database set against 15.2.9, highest floor: GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2, GHSA-pc58-hwjq-p385 (all 2026-11-19) | 15.5.29 | The three newest rows, all moderate, are fixed only at 15.5.29 / 16.4.5. The highest critical, GHSA-2464-fhr4-w9xw (SVG RCE in image optimization), needs 15.5.28. Every lower 15.5 release is still affected by part of the set, so only the current patch of the line is clean. |
+| GHSA-9qr9-h5gf-34mp / CVE-2025-55182, named CVE-2025-66478 by Vercel - React2Shell, critical, CVSS 10.0, RCE in the RSC flight protocol | 15.5.7  | Vercel fails the build outright: "Vulnerable version of Next.js detected". This is the only advisory the deploy gate is keyed to. See the identifier note under this table before looking any of the three up.                                                                    |
+| CVE-2025-29927 - `x-middleware-subrequest` authorization bypass                                                                         | 15.2.3  | `middleware.ts` is the app's only authorization boundary. Vercel-hosted deployments were architecturally not exploitable, because Vercel runs routing out of process, but the floor still holds for `next start` and local runs.                                                  |
+| `@clerk/nextjs` 6.37.5 peer range on `next`                                                                                             | 15.2.3  | `^13.5.7 \|\| ^14.2.25 \|\| ^15.2.3 \|\| ^16`. 15.5.29 satisfies it.                                                                                                                                                                                                              |
+| `@clerk/nextjs` 6.37.5 peer range on `react`                                                                                            | 19.0.3  | `^18.0.0 \|\| ~19.0.3 \|\| ~19.1.4 \|\| ~19.2.3 \|\| ~19.3.0-0`. The previous `react@19.0.0` did not satisfy it and `pnpm install` warned; 19.0.9 is the newest 19.0 patch and satisfies it without leaving the 19.0 line. `next` 15.5.29 asks only `^18.2.0 \|\| ^19.0.0`.       |
 
 **Three identifiers, one vulnerability, and one of them looks broken.** `GHSA-9qr9-h5gf-34mp` is
 the advisory record. `CVE-2025-55182` is the identifier the vulnerability databases recognise: NVD
@@ -920,93 +927,48 @@ record for the GHSA carries `cve_id: null` while referencing 55182. That is expe
 sign this row is wrong: search the databases under the GHSA or 55182, and read Vercel's material
 under 66478.
 
-#### What is still open at 15.2.9, and under what conditions
+#### What is still open at 15.5.29
 
-None of these has a fix inside the 15.2 line, so none is closable without a minor upgrade. They
-are recorded with the condition each one needs, because "affected by version range" and
-"reachable in this app" are different questions.
+Nothing, measured 2026-11-30 with the recipe below: OSV returns no advisory for `next@15.5.29`,
+every vercel/next.js repository advisory whose range reaches the 15.5 line is patched at or below
+15.5.29, npm carries no deprecation for it, and `pnpm audit` lists no `next` row. That is a
+statement about that day, not about the version: the set against 15.2.9 grew by nine rows between
+2026-09-02 and 2026-11-29, so re-run the recipe rather than trusting this paragraph.
 
-- **GHSA-p9j2-gv94-2wf4 / CVE-2026-64645** - high, SSRF via `rewrites()` with an
-  attacker-controlled destination hostname. Fixed in 15.5.21 / 16.2.11. **Not reachable here.**
-  The advisory needs a `rewrites()` or `redirects()` rule that interpolates a dynamic segment
-  into an _external_ destination hostname (`destination: 'https://:tenant.api.example.com'`).
-  `apps/diaz-ondemand-web/next.config.ts` declares neither, and is the repo's only Next config.
-  The repo's single `rewrites` entry is `apps/api/vercel.json` (`/(.*)` to `/api`) - a Vercel
-  platform rewrite in a different app, with a relative destination and no hostname to make
-  dynamic. The web app makes exactly one server-side request, `lib/api-shared.ts`
-  (a single `fetch()` over `apiBaseUrl` plus a path), whose host is `NEXT_PUBLIC_API_URL` from the
-  environment and never from the request; nothing reads `headers()`, `host` or
-  `x-forwarded-host` to build a URL.
-  The coming-soon `NextResponse.redirect(req.nextUrl.clone())` in `middleware.ts` looks similar
-  and is not the same shape: no destination template, no external host, and `pathname`/`search`
-  overwritten with constants. Measured - a poisoned `Host:` or `X-Forwarded-Host:` still yields
-  the server's own origin in the `Location` of the 302 every path except `/` answers with
-  `VOD_COMING_SOON=true`.
-- **GHSA-2xp9-vwfh-vxw4** - critical, unauthenticated RCE in the Image Optimization API via
-  libheif/`sharp` when Next optimizes an attacker-controlled AVIF. Fixed in 15.5.24 / 16.3.3,
-  which is outside the 15.2 line. **Not reachable here, and for exactly one reason** - stated
-  that way because there is no second one to fall back on. That reason has two halves and needs
-  both. The optimizer's allowlist is empty: `apps/diaz-ondemand-web/next.config.ts` sets no
-  `images` config, so `remotePatterns` and `domains` both keep their `[]` defaults, which
-  confines `/_next/image?url=` to same-origin paths. And the origin serves nothing an attacker
-  can control the bytes of: no `public/` directory, no route handlers (no `route.ts` anywhere
-  under `app/`), no server actions, no upload surface. The allowlist keeps the optimizer on the
-  origin; the bare origin is what leaves it nothing to fetch. Neither half holds alone.
-  So this re-opens at 15.2.9 the moment either half goes - one `remotePatterns` or `domains`
-  entry (Mux thumbnails, an avatar CDN), or any same-origin route that serves user-supplied
-  image bytes. Re-read this bullet before changing image configuration or adding a route handler.
-  Two things that read like reasons and gate nothing, recorded so they are not counted as margin:
-  that the app imports `next/image` nowhere is irrelevant, because the Next server serves
-  `/_next/image` whether or not any component imports it; and the default
-  `formats: ["image/webp"]` is irrelevant, because `images.formats` selects the _output_ encoding
-  negotiated through the `Accept` header, while the advisory fires on _decoding_ an
-  attacker-supplied AVIF _input_.
-- **CVE-2026-75604 / GHSA-p293-qw3h-jr36** - critical, unauthenticated RCE on Windows-hosted
-  servers, in applications using the Pages and App routers without Cache Components. Fixed in
-  15.5.24 / 16.3.3, outside the 15.2 line. **Not applicable to this deployment**, and the
-  qualifier is the whole claim. Each half of it comes from a different source, so check the right
-  one: the advisory itself scopes the RCE positively, to a server hosted on a Windows filesystem,
-  and says there is no known workaround for an affected Windows-hosted application; it is the
-  August 2026 release blog (`nextjs.org/blog/august-2026-security-release`) that states Linux and
-  macOS are unaffected. This deploys to Vercel. It is a property of the hosting target, not of
-  this code, so it says nothing about the pin - a Windows host running 15.2.9 is affected, with no
-  workaround short of 15.5.24 / 16.3.3. Re-evaluate this line if the hosting target ever changes.
-- The rest of the advisory-database set against 15.2.9 - nine further high, fourteen moderate
-  and two low. Their individual floors vary, and the one that matters is the highest, not the
-  lowest: clearing the whole set needs **15.5.21 or 16.2.11**. Eight of the twenty-six are not
-  cleared by 15.5.16 (seven need 15.5.21, one needs 15.5.18), and 15.5.16 is below every one of
-  those floors, so it is itself affected by all **eight** advisories it would appear to resolve,
-  not only the seven that need 15.5.21. Named, with the floor each needs:
-  GHSA-26hh-7cqf-hhc6 (high) at 15.5.18; and GHSA-89xv-2m56-2m9x (high), GHSA-m99w-x7hq-7vfj
-  (high), GHSA-p9j2-gv94-2wf4 (high, the SSRF bullet above), GHSA-4633-3j49-mh5q (moderate),
-  GHSA-4c39-4ccg-62r3 (moderate), GHSA-68g3-v927-f742 (moderate) and GHSA-955p-x3mx-jcvp
-  (moderate) at 15.5.21. Moving to 15.5.16 also opens one that never affected the 15.2 line at
-  all - GHSA-q8wf-6r8g-63ch / CVE-2026-64644, moderate, image-optimization DoS via SVG, itself
-  fixed at 15.5.21 - so `next@15.5.16` answers with nine advisories, not eight. Adding the two
-  criticals above pushes the real target to 15.5.24 / 16.3.3. Those two criticals are not in this
-  advisory-database set at all; they were still repository-only advisories when this was measured,
-  which is the point of checking more than `pnpm audit`. Counts and floors measured 2026-09-02 -
-  re-measure rather than trusting them, because the set grows.
+The per-advisory reachability analysis written for the 15.2.9 pin (SSRF via `rewrites()`, the
+image-optimization RCEs and their dependency on an empty `images` allowlist, the Windows-only
+RCE) is in this file's git history. All of it is moot at 15.5.29, which closes those advisories
+outright. Two consequences of the move are worth knowing. Adding an `images.remotePatterns` entry
+(Mux thumbnails, an avatar CDN) no longer re-opens a known critical; at 15.2.9 it would have
+re-opened both image RCEs. And the `sharp` that `next` installs moved from 0.33.5 to 0.35.6, which
+is above the 0.35.5 floor GHSA-2464-fhr4-w9xw names as its workaround.
 
-#### The 15.2 line is end-of-life
+GHSA-267c-6grr-h53f (middleware bypass via App Router segment-prefetch routes) never reached this
+app's routes, because `config.matcher` in `middleware.ts` does not exclude `.rsc` and every
+`createRouteMatcher` pattern ends in `(.*)`. 15.5.29 also appends the transport suffixes to every
+matcher itself. `apps/diaz-ondemand-web/tests/middleware.test.ts` pins both halves: Next's own
+matcher compilation runs middleware on the `.rsc` and `.segments/` variants of each protected
+path, and a signed-out request for each is gated.
 
-Next.js supports 16.3 (Active LTS) and 15.5 (Maintenance LTS). 15.2 receives no further security
-patches - every advisory above that postdates the line has fixes only on 15.5 and 16 - so this pin
-is a stopgap that clears the deploy block, not a resting place. Moving to 15.5.x is a minor upgrade
-and a separate decision, and it reopens the middleware and route behaviour checks below.
+#### The 15.x line ends on 2027-01-31
 
-It does **not** reopen Clerk compatibility, which is worth stating because it looks like it should:
-`@clerk/nextjs` 6.37.5 asks `^13.5.7 || ^14.2.25 || ^15.2.3 || ^16`, and every candidate above -
-15.5.16, 15.5.21, 15.5.24, 16.2.11, 16.3.3 - satisfies it. The only version in this document that
-fails that range is the old 15.1.7. Re-check against the installed package rather than this
-sentence if Clerk itself is upgraded.
+Next.js supports 16.x (Active LTS) and 15.5 (Maintenance LTS), with 15.x security releases
+through 2027-01-31, and every 2026 fix landed on 15.5.x only. 15.5.29 is therefore a resting place
+until then, not after: the move to 16 is planned separately before that date. It is not a drop-in
+change - 16 fails `next build` with this app's custom webpack config, removes `next lint`, and
+deprecates `middleware.ts`.
+
+Clerk compatibility does not block either move: `@clerk/nextjs` 6.37.5 asks
+`^13.5.7 || ^14.2.25 || ^15.2.3 || ^16` of `next`. Re-check against the installed package rather
+than this sentence if Clerk itself is upgraded.
 
 #### Checking a candidate version
 
 A clean `pnpm audit` is necessary and not sufficient. Vercel publishes some advisories to the
 vercel/next.js repository before OSV and the GitHub advisory database ingest them, so `pnpm audit`
 and OSV can both come back clean while a critical affecting the candidate is already public. Step 2
-below is the step that catches those, and it is where both criticals in the open list came from.
+below is the step that catches those: on 2026-09-02 it found two criticals affecting 15.2.9,
+GHSA-2xp9-vwfh-vxw4 and GHSA-p293-qw3h-jr36, that OSV did not ingest until 2026-09-08.
 Set `V` to the candidate; it is set to the current pin here because this recipe was run that way.
 Save the block to a file and run it with `bash`, which is how it was measured - do not paste it
 into an interactive shell, where `set -euo pipefail` persists and the first failure ends the
@@ -1014,7 +976,7 @@ session instead of showing you the error:
 
 ```bash
 set -euo pipefail          # without this the pipeline below fails open: see the note after
-V=15.2.9
+V=15.5.29
 
 # 1. advisory-database set, with each advisory's own fix floors on the 15.5 and 16 lines
 curl -fsS -X POST https://api.osv.dev/v1/query \
@@ -1029,7 +991,7 @@ curl -fsS -X POST https://api.osv.dev/v1/query \
 # grep exits 1 on no match, which is a valid result here, so allow only that code.
 # --paginate is load-bearing, not redundant with per_page=100: without it everything past
 # the first page is dropped with no error and the script still exits 0. The repository
-# publishes 61 advisories today, so nothing is lost yet - it fails open the day it passes 100.
+# publishes 79 advisories today, so nothing is lost yet - it fails open the day it passes 100.
 gh api --paginate "repos/vercel/next.js/security-advisories?per_page=100" \
   --jq '.[] | select(.state=="published") | [.severity, .ghsa_id, (.vulnerabilities|map(.vulnerable_version_range)|join("; "))] | @tsv' \
   | { grep -E 'critical|high' || [ $? -eq 1 ]; }
@@ -1045,28 +1007,32 @@ candidate from a malformed response instead of erroring on both; and `set -euo p
 failure anywhere in the pipeline stop the script rather than letting `sort` return 0 over nothing.
 Without those three an OSV outage prints an empty advisory list and exits successfully -
 indistinguishable from a clean candidate, which is the one wrong answer this recipe must never
-give. Measured both ways: run normally it exits 0 and returns the 26 rows below; run with the OSV
-endpoint unreachable it exits 56 and prints the curl error, where the unhardened version exited 0
-and printed nothing.
+give. Measured both ways on 2026-09-02, against 15.2.9: run normally it exited 0 and returned the
+advisory rows; run with the OSV endpoint unreachable it exited 56 and printed the curl error,
+where the unhardened version exited 0 and printed nothing.
 
-Run against the pin, this recipe regenerates the section above rather than merely illustrating it,
-which is the point: a check that cannot reproduce the list beside it cannot fail either. Step 1
-returned exactly 26 advisories, split ten high / fourteen moderate / two low, matching the counts
-and every floor quoted above. Step 2 returned both repository-only criticals with ranges covering
-15.2.9 - GHSA-2xp9-vwfh-vxw4 at `>= 10.0.0 < 15.5.24` and GHSA-p293-qw3h-jr36 at
-`>= 13.4 < 15.5.24` - neither of which appears in step 1. Step 3 returned nothing, which is what a
-version carrying no deprecation notice looks like; for a superseded release it instead names the
-advisory blog. `pnpm audit` against the lockfile is still worth running, but it reads the same
-GitHub advisory database step 1 covers, so it is a cross-check rather than a fourth source.
+Run on 2026-11-30, the recipe regenerates the counts above. With `V=15.2.9`, step 1 returned 35
+rows - three critical, eleven high, nineteen moderate, two low - whose highest 15.5 floor is
+15.5.29. With `V=15.5.29`, step 1 returned nothing. Step 2 is not version-filtered: it printed the
+31 critical and high rows of the 79 published repository advisories, and intersecting their ranges
+and `patched_versions` by hand, none covers 15.5.29. The rows whose ranges look open-ended (`>=15`,
+`<15.6.0-canary.61`) are React2Shell and its follow-ups, patched on the 15.5 line at 15.5.7 to
+15.5.10, and the newest critical and high rows to reach 15.5 (GHSA-2464-fhr4-w9xw,
+GHSA-p3m5-59mp-jv5r) stop at `<= 15.5.27`. The three moderates in the first row of the table
+above, which step 2 does not print, are newer still and stop at `<= 15.5.28`. Step 3 printed nothing for either version, which is what a version carrying no deprecation notice looks like; for a
+superseded release it instead names the advisory blog. `pnpm audit` against the lockfile is still
+worth running, but it reads the same GitHub advisory database step 1 covers, so it is a
+cross-check rather than a fourth source.
 
 Then read the security posts on nextjs.org/blog for anything newer than the databases carry, and
-confirm the `@clerk/nextjs` peer range still admits the candidate (`pnpm install` reports an unmet
-`next` peer when it does not).
+confirm the `@clerk/nextjs` peer ranges still admit the candidate (`pnpm install` reports an unmet
+`next` or `react` peer when they do not).
 
 After changing the pin, re-verify what the bump could silently break: the route set and its
 static/dynamic classification, the middleware response matrix (coming-soon on, Clerk configured,
 Clerk unconfigured), that `/account`, `/favorites`, `/journal`, `/subscribe/success`,
-`/subscribe/cancel` and `/admin` still gate while everything else, `/subscribe` included, stays permitted, and that the Clerk catch-all check in
+`/subscribe/cancel` and `/admin` still gate - their `.rsc` and `.segments/` variants included -
+while everything else, `/subscribe` included, stays permitted, and that the Clerk catch-all check in
 [Clerk Setup Notes](#clerk-setup-notes-web--expo) still answers 200.
 
 ### Vercel Deployment Notes
