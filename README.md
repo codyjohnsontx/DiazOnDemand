@@ -445,7 +445,7 @@ an optional note. It is web only. Each course is tagged by its curriculum key, w
 - **Deleting an account** in Clerk deletes that member's journal. Clerk sends `user.deleted` to
   `POST /webhooks/clerk`, which verifies the Svix signature with `CLERK_WEBHOOK_SIGNING_SECRET`
   and deletes every entry and note for that Clerk id - and nothing else: the `User` row, billing,
-  progress and the 18+ confirmation date stay. An id the API never saw, or a redelivery, deletes
+  progress and the adult confirmation date stay. An id the API never saw, or a redelivery, deletes
   nothing and answers 201, so Clerk stops retrying. The secret is required on any deployment, like
   `MUX_WEBHOOK_SECRET`: without it every delivery would answer 400 and the journal would stay, so
   the API exits at startup instead.
@@ -774,7 +774,7 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
 
 - Lessons store `muxAssetId` and `muxPlaybackId`.
 - API returns `playbackUrl` for clients to treat as an opaque playback source.
-- Free lessons use a public playback URL; paid lessons use a signed playback URL.
+- Free lessons use a public playback URL; premium lessons use a signed playback URL.
 - **A `PAID` lesson's provider identifiers are withheld from every unauthenticated payload.**
   `/programs`, `/programs/:id` and `/courses/:id` need no authentication, and neither
   identifier is a name for a video, each is the whole address of one: on an asset uploaded
@@ -782,7 +782,7 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   holding it, and a YouTube video id plays at youtube.com for anyone holding it unless that
   video is Private. So `publicVideoIdentifiers` in
   `apps/api/src/content/lesson-presentation.ts` nulls `muxPlaybackId` and `youtubeVideoId`
-  together for paid lessons, on both the summary and the detail payload - one rule for every
+  together for premium lessons, on both the summary and the detail payload - one rule for every
   provider, so a new one cannot be added past it. `muxAssetId` is listed in the same function
   and answered null at every access level: it is admin-only, and it belongs there so the rule
   covers every stored provider identifier rather than only the two that address a stream.
