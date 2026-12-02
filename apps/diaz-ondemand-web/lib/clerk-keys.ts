@@ -33,9 +33,9 @@ export function isClerkPublishableKey(key: string | undefined): boolean {
 }
 
 /**
- * Whether the app runs on Clerk: `clerkMiddleware` wraps every request and `<ClerkProvider>`
- * and server-side `auth()` are used. Always in a production build, so a missing or invalid key
- * there still fails loudly in Clerk; otherwise only with a key Clerk would accept.
+ * Whether `clerkMiddleware` wraps every request, which is what makes server-side `auth()`
+ * callable. Always in a production build, so a missing or invalid key there still fails loudly
+ * in Clerk at request time; otherwise only with a key Clerk would accept.
  */
 export const clerkInUse =
   process.env.NODE_ENV === 'production' ||

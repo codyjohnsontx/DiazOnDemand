@@ -173,9 +173,9 @@ copy of Clerk's own check). Without a real key - the placeholder, an empty value
 Before that check existed, `clerkMiddleware` wrapped every request and asserted its keys in the
 Edge runtime before any handler ran, so a verbatim copy of the example answered every route,
 `/` included, with a `500` (`Publishable key not valid`). A production build (`NODE_ENV=production`,
-as `next build` and every Vercel deploy set it) still does exactly that: it always runs on Clerk,
-so a deploy with a missing or invalid key fails loudly on every route instead of looking like a
-working site where nobody can sign in.
+as `next build` and every Vercel deploy set it) still does exactly that: it always wraps requests
+in `clerkMiddleware`, so a deploy with a missing or invalid key fails loudly on every route
+instead of looking like a working site where nobody can sign in.
 
 What actually works, each verified by running it:
 
