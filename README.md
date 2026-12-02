@@ -1,7 +1,7 @@
 # Diaz on Demand
 
-A subscription video platform for a martial arts school: members browse a BJJ, Muay Thai and
-Haganah library, watch free lessons without an account, and subscribe to unlock the paid ones.
+The video-on-demand product of Diaz Martial Arts: members browse a library of BJJ, Muay Thai and
+Haganah lessons, watch the free lessons without an account, and go Premium to unlock the premium ones.
 Lessons play on the web and in the mobile app. Staff upload and publish lessons from an admin portal.
 
 **Live web app:** https://diaz-on-demand-diaz-ondemand-web.vercel.app
@@ -29,9 +29,9 @@ See [Tests](#tests) for how to run them.
 
 Video-on-demand product monorepo for Diaz on Demand. This repo contains:
 
-- `apps/diaz-ondemand-web`: Next.js web app (admin portal + student web player)
+- `apps/diaz-ondemand-web`: Next.js web app (admin portal + member web player)
 - `apps/api`: NestJS REST API
-- `apps/mobile`: Expo React Native student app
+- `apps/mobile`: Expo React Native member app
 - `packages/db`: Prisma schema, client, seed script
 - `packages/shared`: shared enums, zod schemas, typed API helper
 - `packages/ui`: minimal shared UI component(s)
@@ -58,7 +58,7 @@ Video-on-demand product monorepo for Diaz on Demand. This repo contains:
 - Admin members screen (`/admin/members`): find a member, see their access and why they have
   none, grant or remove access, ban a member or lift a ban, restore a refund made by mistake, with
   an audit trail
-- Entitlement gating for paid lessons (`FREE` vs `PREMIUM`)
+- Entitlement gating for premium lessons (`FREE` vs `PREMIUM`)
 - Stripe checkout session endpoint, and a Stripe billing portal endpoint so members can cancel
 - Stripe webhook handler syncing `Subscription` history + `Entitlement`, including refunds and
   chargebacks
@@ -278,8 +278,8 @@ flat look with colour reserved for meaning.
 After seed:
 
 1. Open web library at `http://localhost:3000/library`.
-2. Open a lesson in the Instructor Showcase program and play it. Those three carry real
-   YouTube demonstration clips and are the only seeded lessons with a video; the other 64
+2. Open a lesson in the Instructor Showcase demo program and play it. Those three carry real
+   YouTube demo videos and are the only seeded lessons with a video; the other 64
    show the not-yet-filmed state, which is deliberate - see "Catalogue video states" below.
 3. On a Mux-backed lesson, progress saves every ~10 seconds and before unload, and reopening
    the lesson - from Resume or any other route - starts playback at the saved position.
@@ -298,19 +298,19 @@ After seed:
    reports the saved position and playback continues from it.
 4. Open admin at `http://localhost:3000/admin/programs`.
 5. Create/edit/publish content.
-6. Paid lessons require premium entitlement (returns HTTP 402 otherwise).
+6. Premium lessons require a Premium entitlement (returns HTTP 402 otherwise).
 
 ### Catalogue Video States
 
 Every published lesson resolves to exactly one of three states, and nothing else is allowed:
 
-| State                       | Seeded lessons | What a member sees                                     |
-| --------------------------- | -------------: | ------------------------------------------------------ |
-| Real playable video         |              0 | The player, with real Diaz instruction                 |
-| Labelled demonstration clip |              3 | A YouTube clip, badged `Demo video` in the showcase    |
-| Not yet filmed              |             64 | "This lesson has not been filmed", no player, no error |
+| State                       | Seeded lessons | What a member sees                                      |
+| --------------------------- | -------------: | ------------------------------------------------------- |
+| Real playable video         |              0 | The player, with real Diaz instruction                  |
+| Labelled demonstration clip |              3 | A YouTube clip, badged `Demo video` in the demo program |
+| Not yet filmed              |             64 | "This lesson has not been filmed", no player, no error  |
 
-The catalogue previously seeded 16 lessons with mnemonic Mux playback ids (`seedgrddef101`
+The seed previously gave 16 lessons with mnemonic Mux playback ids (`seedgrddef101`
 and siblings). Every one of them loaded the player and then failed with "Video does not
 exist". They are cleared, and the API will no longer resolve an identifier that is provably
 unusable - see `isValidMuxPlaybackId` in `packages/shared` and `resolveVideoProvider` in
@@ -362,13 +362,13 @@ retries it. **Remedy:** if the asset is already Ready in Mux _and_ carries the p
 the lesson's access level requires - signed-only for `PAID`, public for `FREE`, see "Video
 Notes" below - redeliver its `video.asset.ready` event from the Mux dashboard now that the
 lesson holds the asset ID. For any other asset that redelivery is refused every time, and the fix
-is the asset itself: re-create it signed-only for a paid lesson, give it a public playback policy
+is the asset itself: re-create it signed-only for a premium lesson, give it a public playback policy
 for a free one. Both admin surfaces say exactly that, from one shared component
 (`apps/diaz-ondemand-web/components/awaiting-mux-playback-note.tsx`), so the two cannot drift.
 
 #### Uploading from the lesson editor
 
-The lesson editor uploads straight to Mux, so filling the catalogue no longer needs the Mux
+The lesson editor uploads straight to Mux, so filling the library no longer needs the Mux
 dashboard. **Upload video** on `/admin/lessons/:id` asks `POST /admin/lessons/:id/mux-upload`
 for a Mux direct upload, sends the file from the browser to the one-off signed URL Mux answers
 (a single `PUT` with progress, no upload library), and then polls `GET /admin/lessons/:id` until
@@ -405,7 +405,7 @@ not-filmed state until the new asset is ready; the previous asset stays in the M
 `video.asset.errored` records Mux's message beside the asset id. `video.asset.ready` also finds a
 lesson by the asset's `upload_id`, because Mux orders nothing and a fast encode can deliver it
 first; every handler writes only what would change, so redeliveries stay no-ops. The tier rule is
-still checked at the end: an upload created signed-only for a paid lesson that was flipped free
+still checked at the end: an upload created signed-only for a premium lesson that was flipped free
 while encoding is refused with the same remedy as a pasted asset id.
 
 The webhooks also write the row behind an open editor, so the editor adopts only what the
@@ -424,18 +424,18 @@ Verified end to end on 2026-09-11 against real Mux: a FREE and a PAID lesson eac
 10-second file from the editor, Mux created a public and a signed-only asset respectively with the
 lesson id as passthrough, the ready sync stored the playback id and overwrote the seeded planned
 length with the measured 10 seconds, the anonymous payload carried the plain url for the free
-lesson, and the entitled payload carried a signed url for the paid one whose unsigned form Mux
+lesson, and the entitled payload carried a signed url for the premium one whose unsigned form Mux
 answers 403. A deliberately invalid file produced `video.asset.errored` and the Upload failed
 state with Mux's message. Webhook _transport_ was simulated for that run - see "Video Notes".
 
 ### Member Journal
 
-Every signed-in member, free or premium, logs a session at `/journal`: a date, a discipline, the
-curriculum tracks they worked on, each marked worked or didn't work, and an optional note. It is
-web only. Tags are track ids from `packages/shared/src/curriculum.ts`, validated against that
-catalog on every write.
+Every signed-in member, Free or Premium, writes a journal entry for a training session at `/journal`:
+a date, a discipline, the courses they worked on, each with an outcome of Worked or Didn't work, and
+an optional note. It is web only. Each course is tagged by its curriculum key, which the code calls a
+`track`, from `packages/shared/src/curriculum.ts`, validated against that curriculum on every write.
 
-- **Writing** (`POST /journal`, `PATCH /journal/:id`) needs only the one-time 18+ confirmation
+- **Writing** (`POST /journal`, `PATCH /journal/:id`) needs only the one-time adult confirmation
   (`POST /journal/adult-confirmation`); without it the API answers 403. The journal is not a
   premium feature, and the entitlement tier plays no part in it. A ban (`User.bannedAt`) also
   blocks writing: a banned member gets 403 on both routes, and `GET /journal` answers
@@ -863,7 +863,7 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
     policy nothing records - but that closes the flip from this change forward, and only for
     Mux. A flip that already happened left the id in place, and it was served to every
     anonymous `/programs` caller for as long as the lesson was published and free, so anyone
-    who read the catalogue then still holds a working, non-expiring `stream.mux.com` URL
+    who read the library then still holds a working, non-expiring `stream.mux.com` URL
     against a public-policy asset. No code change retracts an id already served: closing that
     needs the asset rotated or re-created in Mux.
 
@@ -1085,7 +1085,7 @@ while everything else, `/subscribe` included, stays permitted, and that the Cler
   fact as the startup check, not on `NODE_ENV`: `isUnsignedPaidPlaybackAllowed` in
   `apps/api/src/config/env.ts` allows the unsigned fallback only against a loopback
   `DATABASE_URL`, the same predicate the dev auth bypass uses and for the same reason. On a
-  deployed database, paid lesson detail answers 500 rather than handing out an unsigned,
+  deployed database, premium lesson detail answers 500 rather than handing out an unsigned,
   non-expiring `stream.mux.com` URL - however the process was started, and whatever
   `NODE_ENV` says. On a developer's localhost database the fallback still works.
   Two halves of one rule: a deployment cannot boot without the keys, and if it somehow runs
@@ -1553,7 +1553,7 @@ invisible to a mocked client:
   model and mocks do not enforce. Against the mocks the ingestion chain looked like it worked
   while every real save answered 500. The same suite covers the admin FREE -> PAID transition,
   which takes an identifier off a row that constraint has an opinion about, and which needs the
-  real database to show that Postgres would otherwise store a paid lesson holding its public
+  real database to show that Postgres would otherwise store a premium lesson holding its public
   playback id without complaint. The same suite drives the direct-upload lifecycle -
   `video.upload.asset_created`, the two upload failures, `video.asset.errored`, a ready event that
   overtakes the binding, and a replacement over a playing lesson - because the binding sets MUX on
