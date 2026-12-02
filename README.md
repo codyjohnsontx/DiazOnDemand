@@ -848,7 +848,7 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   id even when a signed id sits beside it, because nothing stops a caller using the public
   one. The refusal logs an error and throws, so the delivery fails visibly in the Mux
   dashboard next to the asset whose upload policy is wrong rather than quietly attaching a
-  public id to a paid video, and Mux redelivers once a signed-only asset replaces it. A
+  public id to a premium lesson's video, and Mux redelivers once a signed-only asset replaces it. A
   `FREE` lesson takes the asset's `public` id and is refused the same way when the asset
   carries none: a free lesson is served over a plain `stream.mux.com` url, so an id with any
   other policy would be stored and then silently fail to play. Either way the stored id
@@ -1091,9 +1091,9 @@ while everything else, `/subscribe` included, stays permitted, and that the Cler
   non-expiring `stream.mux.com` URL - however the process was started, and whatever
   `NODE_ENV` says. On a developer's localhost database the fallback still works.
   Two halves of one rule: a deployment cannot boot without the keys, and if it somehow runs
-  without them it refuses to serve rather than serving a paid video unsigned.
+  without them it refuses to serve rather than serving a premium lesson's video unsigned.
 
-  What this does **not** do: it does not make paid video safe on its own. Every existing Mux
+  What this does **not** do: it does not make premium lessons' video safe on its own. Every existing Mux
   asset still carries whatever playback policy it was created with, and a playback id that
   has already been served cannot be retracted. See the audit list at the end of "Video Notes" -
   that part is the account owner's job in the Mux dashboard.
