@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@clerk/nextjs": "^6.11.0",
+    "@clerk/nextjs": "^6.39.10",
     "@diaz/shared": "workspace:*",
     "@diaz/ui": "workspace:*",
     "@mux/mux-player-react": "^3.6.0",
