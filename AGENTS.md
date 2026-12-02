@@ -776,7 +776,7 @@ Measured on the current lockfile: two `@types/react` snapshot keys, `19.1.17` fo
 satisfying its peer. Two copies is the settled state here, not a regression - which is exactly
 why the `packageExtensions` block below is load-bearing rather than theoretical.
 
-`next@15.5.29`, `@clerk/nextjs@6.37.5`, `@clerk/clerk-react@5.60.2` and `@clerk/shared@3.45.1`
+`next@15.5.29`, `@clerk/nextjs@6.39.10`, `@clerk/clerk-react@5.61.12` and `@clerk/shared@3.48.1`
 each declare `react` as a peer but not `@types/react`, even though their shipped `.d.ts` files
 import React types. pnpm therefore links no `@types/react` beside them, and TypeScript falls
 through to pnpm's hoisted fallback store, `node_modules/.pnpm/node_modules/@types/react`,
