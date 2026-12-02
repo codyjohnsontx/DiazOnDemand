@@ -9,14 +9,29 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const FAKE_PUBLISHABLE_KEY = `pk_test_${Buffer.from('fake-frontend.clerk.accounts.dev$').toString('base64')}`;
 const FAKE_SECRET_KEY = 'sk_test_fakefakefakefakefakefakefakefakefake';
 
+// The values a verbatim copy of apps/diaz-ondemand-web/.env.example carries.
+const PLACEHOLDER_PUBLISHABLE_KEY = 'pk_test_your_key';
+const PLACEHOLDER_SECRET_KEY = 'sk_test_your_key';
+
+type MiddlewareEnv = {
+  publishableKey?: string;
+  secretKey?: string;
+  devBypass?: 'true' | 'false';
+};
+
+const REAL_KEYS: MiddlewareEnv = {
+  publishableKey: FAKE_PUBLISHABLE_KEY,
+  secretKey: FAKE_SECRET_KEY,
+};
+
 // middleware.ts and Clerk both read their environment at module load, so each
 // case stubs it first and imports a fresh copy.
-async function loadMiddleware(comingSoon: 'true' | 'false') {
+async function loadMiddleware(comingSoon: 'true' | 'false', env: MiddlewareEnv = REAL_KEYS) {
   vi.resetModules();
-  vi.stubEnv('NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', FAKE_PUBLISHABLE_KEY);
-  vi.stubEnv('CLERK_SECRET_KEY', FAKE_SECRET_KEY);
+  vi.stubEnv('NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY', env.publishableKey);
+  vi.stubEnv('CLERK_SECRET_KEY', env.secretKey);
   vi.stubEnv('NEXT_PUBLIC_CLERK_TELEMETRY_DISABLED', '1');
-  vi.stubEnv('NEXT_PUBLIC_DEV_BYPASS_AUTH', 'false');
+  vi.stubEnv('NEXT_PUBLIC_DEV_BYPASS_AUTH', env.devBypass ?? 'false');
   vi.stubEnv('VOD_COMING_SOON', comingSoon);
   vi.stubEnv('NEXT_PUBLIC_VOD_COMING_SOON', comingSoon);
   return (await import('../middleware')).default;
@@ -27,8 +42,13 @@ async function loadMiddlewareModule() {
   return import('../middleware');
 }
 
-async function run(comingSoon: 'true' | 'false', path: string, headers?: HeadersInit) {
-  const middleware = await loadMiddleware(comingSoon);
+async function run(
+  comingSoon: 'true' | 'false',
+  path: string,
+  headers?: HeadersInit,
+  env?: MiddlewareEnv,
+) {
+  const middleware = await loadMiddleware(comingSoon, env);
   const event = { waitUntil: () => undefined } as unknown as NextFetchEvent;
   return middleware(new NextRequest(`http://localhost:3000${path}`, { headers }), event);
 }
@@ -147,4 +167,89 @@ describe('App Router transport variants of protected paths', () => {
     expect(res?.headers.get('x-middleware-next')).toBeNull();
     expect(res?.headers.get('x-middleware-rewrite')).toMatch(/\/clerk_\d+$/);
   });
+});
+
+// A verbatim copy of .env.example has placeholder Clerk keys. clerkMiddleware
+// asserts its keys before any handler runs, so wrapping requests in it answered
+// every route - the public home page included - with a 500. Without real keys
+// the middleware must never construct Clerk.
+describe('without real Clerk keys', () => {
+  const unconfiguredEnvs: [string, MiddlewareEnv][] = [
+    [
+      'placeholder keys from .env.example',
+      { publishableKey: PLACEHOLDER_PUBLISHABLE_KEY, secretKey: PLACEHOLDER_SECRET_KEY },
+    ],
+    [
+      'a placeholder publishable key and no secret key',
+      { publishableKey: PLACEHOLDER_PUBLISHABLE_KEY },
+    ],
+    ['no Clerk keys at all', {}],
+  ];
+
+  describe.each(unconfiguredEnvs)('with %s', (_label, keys) => {
+    it.each(['/', '/library', '/privacy', '/subscribe', '/sign-in'])(
+      'serves public page %s',
+      async (path) => {
+        const res = await run('false', path, PAGE_REQUEST, keys);
+
+        expect(res?.status).toBe(200);
+        expect(res?.headers.get('location')).toBeNull();
+        expect(res?.headers.get('x-middleware-next')).toBe('1');
+      },
+    );
+
+    it.each(['/account', '/favorites', '/journal', '/admin', '/subscribe/success'])(
+      'sends protected page %s to the sign-in page, which says sign-in is not configured',
+      async (path) => {
+        const res = await run('false', `${path}?tab=1`, PAGE_REQUEST, keys);
+
+        expect(res?.status).toBe(307);
+        expect(res?.headers.get('location')).toBe('http://localhost:3000/sign-in');
+        expect(res?.headers.get('x-middleware-next')).toBeNull();
+      },
+    );
+
+    it.each(['/account.rsc', '/admin.segments/members/_tree.segment.rsc', '/journal.rsc'])(
+      'does not let %s through',
+      async (path) => {
+        const res = await run('false', path, { rsc: '1', accept: '*/*' }, keys);
+
+        expect(res?.headers.get('x-middleware-next')).toBeNull();
+        expect(res?.headers.get('location')).toBe('http://localhost:3000/sign-in');
+      },
+    );
+
+    it.each(['/account', '/admin/programs', '/subscribe/success'])(
+      'lets protected page %s through with the dev bypass on',
+      async (path) => {
+        const res = await run('false', path, PAGE_REQUEST, { ...keys, devBypass: 'true' });
+
+        expect(res?.status).toBe(200);
+        expect(res?.headers.get('location')).toBeNull();
+        expect(res?.headers.get('x-middleware-next')).toBe('1');
+      },
+    );
+
+    it('keeps the coming-soon wall', async () => {
+      const res = await run('true', '/account?next=1', PAGE_REQUEST, keys);
+
+      expect(res?.status).toBe(302);
+      expect(res?.headers.get('location')).toBe('http://localhost:3000/');
+    });
+  });
+});
+
+describe('with real Clerk keys and the dev bypass on', () => {
+  // Unchanged by the no-keys path: Clerk still wraps every request, and the
+  // bypass skips only its protect() call.
+  it.each(['/account', '/admin', '/'])(
+    'lets %s through without a sign-in redirect',
+    async (path) => {
+      const res = await run('false', path, PAGE_REQUEST, { ...REAL_KEYS, devBypass: 'true' });
+
+      expect(res?.status).toBe(200);
+      expect(res?.headers.get('location')).toBeNull();
+      expect(res?.headers.get('x-clerk-auth-status')).toBe('signed-out');
+    },
+  );
 });

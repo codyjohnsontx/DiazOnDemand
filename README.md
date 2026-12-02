@@ -145,74 +145,60 @@ pnpm install
 
 2. Configure env. Each app reads its own `.env`, and turbo forwards nothing between them:
    the API loads the monorepo-root `.env` (see `apps/api/src/create-app.ts`), Next.js loads
-   `apps/diaz-ondemand-web/.env`, and Expo loads `apps/mobile/.env`. Copy the root and mobile
-   ones:
+   `apps/diaz-ondemand-web/.env`, and Expo loads `apps/mobile/.env`. Copy all three:
 
 ```bash
 cp .env.example .env
-cp apps/mobile/.env.example apps/mobile/.env
-```
-
-Copy the web one **only** when you have real Clerk credentials to put in it - see the next
-paragraph for why an example-only copy is worse than no file:
-
-```bash
 cp apps/diaz-ondemand-web/.env.example apps/diaz-ondemand-web/.env
+cp apps/mobile/.env.example apps/mobile/.env
 ```
 
 Every `.env.example` ships the auth bypass flags as `false`, so a fresh copy leaves the API
 with no working auth: it rejects the walkthrough below with `401` until you enable the bypass
 or configure real Clerk credentials.
 
-Copying the web example is what breaks the web app: with that file in place, `pnpm dev` serves
-HTTP `500` on **every** route, including the unprotected home page `/`. `clerkMiddleware`
-asserts both Clerk keys in the Edge runtime before any provider mounts, and both values in the
-example are placeholders, so a verbatim copy throws `Publishable key not valid` on every route.
-Omitting `CLERK_SECRET_KEY` from that file throws `@clerk/nextjs: Missing secretKey` first
-instead, because both assertions are truthiness checks that run before the publishable key is
-ever parsed. That omission used to be the shipped default: `CLERK_SECRET_KEY` was in the root
-and `apps/api/.env.example` but not in `apps/diaz-ondemand-web/.env.example`, which is the file
-Next.js reads. It is listed there now, so the example no longer hides a variable you must set -
-but listing it does not make an example-only copy work, which is why the `cp` above is still
-conditional. The bypass flags being `false` is not the trigger: the same example previously
-shipped `NEXT_PUBLIC_DEV_BYPASS_AUTH=true` with the same placeholder publishable key and no
-secret key, and `500`s identically. The middleware behaviour is not new, but copying that
-example is what puts a web `.env` in place at all - with no `apps/diaz-ondemand-web/.env`,
-`pnpm dev` starts and serves every route with no Clerk error, protected ones included, while a
-production build of that same tree refuses every route, `/` included, with
-`Missing publishableKey`. Both measured on `@clerk/nextjs` 6.37.5, whose `canUseKeyless` sends
-development to a keyless middleware that returns `NextResponse.next()` before either key
-assertion or our own handler runs - so the `Clerk misconfigured for protected route` branch in
-`middleware.ts` is real code that never executes in dev, and must not be read as what a missing
-`.env` does.
+A verbatim copy of the web example starts cleanly even though both of its Clerk keys are
+placeholders. `apps/diaz-ondemand-web/middleware.ts` constructs `clerkMiddleware` only when
+`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is a key Clerk would accept (`isClerkPublishableKey` in
+`apps/diaz-ondemand-web/lib/clerk-keys.ts`, a copy of Clerk's own check), and the app skips
+`<ClerkProvider>` and every server-side `auth()` call on the same test. Without a real key -
+the placeholder, an empty value, or no web `.env` at all - and in development and production
+builds alike:
+
+- public pages (`/`, `/library`, `/privacy`, `/subscribe`, ...) render;
+- the protected routes listed in `middleware.ts` (`/account`, `/favorites`, `/journal`,
+  `/admin`, `/subscribe/...`) redirect to `/sign-in`, which says member access is not
+  configured - unless `NEXT_PUBLIC_DEV_BYPASS_AUTH=true`, which opens them.
+
+Before that check existed, `clerkMiddleware` wrapped every request and asserted its keys in the
+Edge runtime before any handler ran, so a verbatim copy of the example answered every route,
+`/` included, with a `500` (`Publishable key not valid`).
 
 What actually works, each verified by running it:
 
 - **Local bypass (fastest), and the recommended local setup:** set `DEV_BYPASS_AUTH=true` in
-  the root `.env`, and `EXPO_PUBLIC_DEV_BYPASS_AUTH=true` in `apps/mobile/.env` only if you are
-  running the Expo app. Leave `apps/diaz-ondemand-web/.env` absent. The API then authenticates a
-  request carrying **no credentials at all** as the seeded admin; a request that does present a
-  Bearer token still goes through Clerk verification. This requires a loopback `DATABASE_URL` -
-  `localhost`, any `127.x.x.x` address such as `127.0.0.1`, or the IPv6 loopback written as
-  `[::1]` - which is what the examples already ship; the API refuses to start with the bypass
-  enabled against any other database. See "Clerk Setup Notes" below for what the bypass grants.
-  With no `apps/diaz-ondemand-web/.env`, the web app that `pnpm dev` serves on
-  `http://localhost:3000` works end to end against that API: `/`, `/library` and
-  `/admin/programs` all render seeded content, and the header shows **ACCOUNT** rather than
-  Sign In. The web client sends no token, so the API resolves its calls as the seeded admin.
-  Note that `/admin/programs` is one of the protected routes listed in
-  `apps/diaz-ondemand-web/middleware.ts`, so reading that file alone would suggest it cannot
-  render here. The mechanism is Clerk's keyless development mode, measured on `@clerk/nextjs`
-  6.37.5: with no publishable key anywhere, `canUseKeyless` routes the request to a keyless
-  middleware that returns `NextResponse.next()` without ever calling our handler, so no
-  protected-route check runs at all. That short-circuit is development-only and lives in a
-  dependency, so re-test after a Clerk upgrade instead of assuming it still holds.
+  the root `.env` and `NEXT_PUBLIC_DEV_BYPASS_AUTH=true` in `apps/diaz-ondemand-web/.env`, and
+  `EXPO_PUBLIC_DEV_BYPASS_AUTH=true` in `apps/mobile/.env` only if you are running the Expo
+  app. The API then authenticates a request carrying **no credentials at all** as the seeded
+  admin; a request that does present a Bearer token still goes through Clerk verification.
+  This requires a loopback `DATABASE_URL` - `localhost`, any `127.x.x.x` address such as
+  `127.0.0.1`, or the IPv6 loopback written as `[::1]` - which is what the examples already
+  ship; the API refuses to start with the bypass enabled against any other database. See
+  "Clerk Setup Notes" below for what the bypass grants. With both flags on, the web app that
+  `pnpm dev` serves on `http://localhost:3000` works end to end against that API: `/`,
+  `/library`, `/account` and `/admin/programs` all render seeded content, and the header shows
+  **ACCOUNT** rather than Sign In. Set both: with only the API flag the header still shows
+  **ACCOUNT**, because the API resolves the web app's uncredentialed calls as the seeded admin,
+  while the protected pages redirect to the not-configured `/sign-in`; with only the web flag
+  they open and the API answers their calls with `401`.
 - **Real Clerk auth:** put real Clerk credentials - **both** `CLERK_SECRET_KEY` and
   `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` - in `apps/diaz-ondemand-web/.env`. Nothing less does it:
-  the secret key alone clears `Missing secretKey` but then fails `Publishable key not valid`,
-  because `pk_test_your_key` is a placeholder, and putting `CLERK_SECRET_KEY` in the root
-  `.env` has no effect at all, since Next.js does not read that file. The API separately needs
-  `CLERK_SECRET_KEY` and `CLERK_JWT_ISSUER` in the root `.env`.
+  with a real publishable key and no secret key, `clerkMiddleware` serves
+  `@clerk/nextjs: Missing secretKey` as a `500` on every route, `/` included; the secret key
+  alone changes nothing, because the placeholder publishable key still means the app runs
+  without Clerk; and putting `CLERK_SECRET_KEY` in the root `.env` has no effect at all, since
+  Next.js does not read that file. The API separately needs `CLERK_SECRET_KEY` and
+  `CLERK_JWT_ISSUER` in the root `.env`.
 
 3. Generate Prisma client and run migration:
 

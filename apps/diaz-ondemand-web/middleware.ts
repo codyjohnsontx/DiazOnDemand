@@ -1,5 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
-import { NextResponse } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
+import { isClerkPublishableKey } from './lib/clerk-keys';
 
 // /subscribe itself is public: it is the sales page a prospective member
 // reaches before they have an account, and it asks them to sign in only when
@@ -17,28 +18,33 @@ const isProtectedRoute = createRouteMatcher([
 // the shared app config module.
 const devBypassEnabled =
   process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_DEV_BYPASS_AUTH === 'true';
-const clerkConfigured = !devBypassEnabled && Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const clerkKeysConfigured = isClerkPublishableKey(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const comingSoonEnabled =
   process.env.VOD_COMING_SOON === 'true' || process.env.NEXT_PUBLIC_VOD_COMING_SOON === 'true';
 
-export default clerkMiddleware(
+function comingSoonRedirect(req: NextRequest) {
+  if (!comingSoonEnabled || req.nextUrl.pathname === '/') {
+    return null;
+  }
+
+  const url = req.nextUrl.clone();
+  url.pathname = '/';
+  url.search = '';
+  // NextResponse, not Response.redirect: clerkMiddleware appends its auth
+  // headers to whatever this returns, and Response.redirect's headers are
+  // immutable, so every walled path answered 500 (TypeError: immutable).
+  return NextResponse.redirect(url, 302);
+}
+
+const withClerk = clerkMiddleware(
   async (auth, req) => {
-    if (comingSoonEnabled && req.nextUrl.pathname !== '/') {
-      const url = req.nextUrl.clone();
-      url.pathname = '/';
-      url.search = '';
-      // NextResponse, not Response.redirect: clerkMiddleware appends its auth
-      // headers to whatever this returns, and Response.redirect's headers are
-      // immutable, so every walled path answered 500 (TypeError: immutable).
-      return NextResponse.redirect(url, 302);
+    const walled = comingSoonRedirect(req);
+    if (walled) {
+      return walled;
     }
 
-    if (!clerkConfigured) {
-      if (devBypassEnabled || !isProtectedRoute(req)) {
-        return;
-      }
-
-      return new Response('Clerk misconfigured for protected route', { status: 500 });
+    if (devBypassEnabled) {
+      return;
     }
 
     if (isProtectedRoute(req)) {
@@ -53,6 +59,27 @@ export default clerkMiddleware(
     signInUrl: '/sign-in',
   },
 );
+
+// Used when the publishable key is missing or a placeholder, as in a verbatim
+// copy of .env.example. clerkMiddleware is never constructed then: it asserts
+// its keys before any handler runs, so wrapping requests in it answered every
+// route - the public home page included - with a 500. Protected routes are
+// still never served without the dev bypass; they go to /sign-in, which says
+// member access is not configured.
+function withoutClerk(req: NextRequest) {
+  const walled = comingSoonRedirect(req);
+  if (walled) {
+    return walled;
+  }
+
+  if (devBypassEnabled || !isProtectedRoute(req)) {
+    return NextResponse.next();
+  }
+
+  return NextResponse.redirect(new URL('/sign-in', req.url), 307);
+}
+
+export default clerkKeysConfigured ? withClerk : withoutClerk;
 
 export const config = {
   matcher: [
