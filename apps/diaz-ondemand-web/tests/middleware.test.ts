@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const FAKE_PUBLISHABLE_KEY = `pk_test_${Buffer.from('fake-frontend.clerk.accounts.dev$').toString('base64')}`;
 const FAKE_SECRET_KEY = 'sk_test_fakefakefakefakefakefakefakefakefake';
 
-// The values a verbatim copy of apps/diaz-ondemand-web/.env.example carries.
+// The placeholder earlier versions of apps/diaz-ondemand-web/.env.example shipped.
 const PLACEHOLDER_PUBLISHABLE_KEY = 'pk_test_your_key';
 const PLACEHOLDER_SECRET_KEY = 'sk_test_your_key';
 
@@ -169,20 +169,13 @@ describe('App Router transport variants of protected paths', () => {
   });
 });
 
-// A verbatim copy of .env.example has placeholder Clerk keys. clerkMiddleware
-// asserts its keys before any handler runs, so wrapping requests in it answered
-// every route - the public home page included - with a 500. Without real keys
-// the middleware must never construct Clerk.
-describe('without real Clerk keys', () => {
+// clerkMiddleware asserts its keys before any handler runs, so wrapping requests
+// in it without keys answered every route - the public home page included -
+// with a 500. Outside a production build, with no publishable key set, the
+// middleware must never construct Clerk.
+describe('without Clerk keys', () => {
   const unconfiguredEnvs: [string, MiddlewareEnv][] = [
-    [
-      'placeholder keys from .env.example',
-      { publishableKey: PLACEHOLDER_PUBLISHABLE_KEY, secretKey: PLACEHOLDER_SECRET_KEY },
-    ],
-    [
-      'a placeholder publishable key and no secret key',
-      { publishableKey: PLACEHOLDER_PUBLISHABLE_KEY },
-    ],
+    ['the empty keys .env.example ships', { publishableKey: '', secretKey: '' }],
     ['no Clerk keys at all', {}],
   ];
 
@@ -239,16 +232,24 @@ describe('without real Clerk keys', () => {
   });
 });
 
-describe('a production build without real Clerk keys', () => {
-  it.each<[string, MiddlewareEnv, RegExp]>([
-    ['no Clerk keys at all', {}, /Missing publishableKey/],
+const PLACEHOLDER_KEYS: MiddlewareEnv = {
+  publishableKey: PLACEHOLDER_PUBLISHABLE_KEY,
+  secretKey: PLACEHOLDER_SECRET_KEY,
+};
+
+describe('keys Clerk still refuses on the public home page', () => {
+  it.each<[string, 'production' | 'test', MiddlewareEnv, RegExp]>([
+    ['no Clerk keys at all', 'production', {}, /Missing publishableKey/],
     [
-      'placeholder keys from .env.example',
-      { publishableKey: PLACEHOLDER_PUBLISHABLE_KEY, secretKey: PLACEHOLDER_SECRET_KEY },
-      /Publishable key not valid/,
+      'the empty keys',
+      'production',
+      { publishableKey: '', secretKey: '' },
+      /Missing publishableKey/,
     ],
-  ])('still runs Clerk, which refuses %s on the public home page', async (_label, keys, error) => {
-    vi.stubEnv('NODE_ENV', 'production');
+    ['the old placeholder keys', 'production', PLACEHOLDER_KEYS, /Publishable key not valid/],
+    ['the old placeholder keys', 'test', PLACEHOLDER_KEYS, /Publishable key not valid/],
+  ])('runs Clerk on %s with NODE_ENV=%s', async (_label, nodeEnv, keys, error) => {
+    vi.stubEnv('NODE_ENV', nodeEnv);
 
     await expect(run('false', '/', PAGE_REQUEST, keys)).rejects.toThrow(error);
   });

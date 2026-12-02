@@ -1,6 +1,5 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { type NextRequest, NextResponse } from 'next/server';
-import { clerkInUse } from './lib/clerk-keys';
 
 // /subscribe itself is public: it is the sales page a prospective member
 // reaches before they have an account, and it asks them to sign in only when
@@ -18,6 +17,8 @@ const isProtectedRoute = createRouteMatcher([
 // the shared app config module.
 const devBypassEnabled =
   process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_DEV_BYPASS_AUTH === 'true';
+const clerkInUse =
+  process.env.NODE_ENV === 'production' || Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const comingSoonEnabled =
   process.env.VOD_COMING_SOON === 'true' || process.env.NEXT_PUBLIC_VOD_COMING_SOON === 'true';
 
@@ -59,8 +60,8 @@ const withClerk = clerkMiddleware(
   },
 );
 
-// Used outside a production build when the publishable key is missing or a
-// placeholder, as in a verbatim copy of .env.example. clerkMiddleware is never
+// Used outside a production build when no publishable key is set, as in a
+// verbatim copy of .env.example. clerkMiddleware is never
 // constructed then: it asserts its keys before any handler runs, so wrapping
 // requests in it answered every route - the public home page included - with a
 // 500. Protected routes are

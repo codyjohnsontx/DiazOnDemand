@@ -157,25 +157,26 @@ Every `.env.example` ships the auth bypass flags as `false`, so a fresh copy lea
 with no working auth: it rejects the walkthrough below with `401` until you enable the bypass
 or configure real Clerk credentials.
 
-A verbatim copy of the web example starts cleanly under `pnpm dev` even though both of its
-Clerk keys are placeholders. Outside a production build, `apps/diaz-ondemand-web/middleware.ts`
-constructs `clerkMiddleware` only when `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is a key Clerk would
-accept, and the app skips `<ClerkProvider>` and every server-side `auth()` call on the same test
-(`clerkInUse` in `apps/diaz-ondemand-web/lib/clerk-keys.ts`; `isClerkPublishableKey` there is a
-copy of Clerk's own check). Without a real key - the placeholder, an empty value, or no web
-`.env` at all:
+A verbatim copy of the web example starts cleanly under `pnpm dev`, because both of its Clerk
+keys ship empty. Outside a production build, `apps/diaz-ondemand-web/middleware.ts` constructs
+`clerkMiddleware` only when `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is set, and the app skips
+`<ClerkProvider>` and every server-side `auth()` call on the same test (`clerkInUse` and
+`clerkEnabled` in `apps/diaz-ondemand-web/lib/config.ts`). With no key - an empty value, or no
+web `.env` at all:
 
 - public pages (`/`, `/library`, `/privacy`, `/subscribe`, ...) render;
 - the protected routes listed in `middleware.ts` (`/account`, `/favorites`, `/journal`,
   `/admin`, `/subscribe/...`) redirect to `/sign-in`, which says member access is not
   configured - unless `NEXT_PUBLIC_DEV_BYPASS_AUTH=true`, which opens them.
 
-Before that check existed, `clerkMiddleware` wrapped every request and asserted its keys in the
-Edge runtime before any handler ran, so a verbatim copy of the example answered every route,
-`/` included, with a `500` (`Publishable key not valid`). A production build (`NODE_ENV=production`,
-as `next build` and every Vercel deploy set it) still does exactly that: it always wraps requests
-in `clerkMiddleware`, so a deploy with a missing or invalid key fails loudly on every route
-instead of looking like a working site where nobody can sign in.
+Any non-empty publishable key is handed to `clerkMiddleware`, which asserts its keys in the Edge
+runtime before any handler runs. Earlier versions of the example shipped the placeholder
+`pk_test_your_key`, and a copy of one of those answers every route, `/` included, with a `500`
+(`Publishable key not valid`). If your `apps/diaz-ondemand-web/.env` holds that placeholder, blank
+both Clerk values (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=` and `CLERK_SECRET_KEY=`) or paste real
+keys. A production build (`NODE_ENV=production`, as `next build` and every Vercel deploy set it)
+always wraps requests in `clerkMiddleware`, so a deploy with a missing or invalid key fails
+loudly on every route instead of looking like a working site where nobody can sign in.
 
 What actually works, each verified by running it:
 
@@ -198,7 +199,7 @@ What actually works, each verified by running it:
   `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` - in `apps/diaz-ondemand-web/.env`. Nothing less does it:
   with a real publishable key and no secret key, `clerkMiddleware` serves
   `@clerk/nextjs: Missing secretKey` as a `500` on every route, `/` included; the secret key
-  alone changes nothing, because the placeholder publishable key still means the app runs
+  alone changes nothing, because an empty publishable key still means a dev server runs
   without Clerk; and putting `CLERK_SECRET_KEY` in the root `.env` has no effect at all, since
   Next.js does not read that file. The API separately needs `CLERK_SECRET_KEY` and
   `CLERK_JWT_ISSUER` in the root `.env`.
