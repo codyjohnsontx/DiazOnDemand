@@ -905,8 +905,8 @@ release, and the `react` row by any 19.0 patch from 19.0.3 on.
 | The advisory-database set against 15.2.9, highest floor: GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2, GHSA-pc58-hwjq-p385 (all 2026-11-19) | 15.5.29 | The three newest rows, all moderate, are fixed only at 15.5.29 / 16.4.5. The highest critical, GHSA-2464-fhr4-w9xw (SVG RCE in image optimization), needs 15.5.28. Every lower 15.5 release is still affected by part of the set, so only the current patch of the line is clean. |
 | GHSA-9qr9-h5gf-34mp / CVE-2025-55182, named CVE-2025-66478 by Vercel - React2Shell, critical, CVSS 10.0, RCE in the RSC flight protocol | 15.5.7  | Vercel fails the build outright: "Vulnerable version of Next.js detected". This is the only advisory the deploy gate is keyed to. See the identifier note under this table before looking any of the three up.                                                                    |
 | CVE-2025-29927 - `x-middleware-subrequest` authorization bypass                                                                         | 15.2.3  | `middleware.ts` is the app's only authorization boundary. Vercel-hosted deployments were architecturally not exploitable, because Vercel runs routing out of process, but the floor still holds for `next start` and local runs.                                                  |
-| `@clerk/nextjs` 6.37.5 peer range on `next`                                                                                             | 15.2.3  | `^13.5.7 \|\| ^14.2.25 \|\| ^15.2.3 \|\| ^16`. 15.5.29 satisfies it.                                                                                                                                                                                                              |
-| `@clerk/nextjs` 6.37.5 peer range on `react`                                                                                            | 19.0.3  | `^18.0.0 \|\| ~19.0.3 \|\| ~19.1.4 \|\| ~19.2.3 \|\| ~19.3.0-0`. The previous `react@19.0.0` did not satisfy it and `pnpm install` warned; 19.0.9 is the newest 19.0 patch and satisfies it without leaving the 19.0 line. `next` 15.5.29 asks only `^18.2.0 \|\| ^19.0.0`.       |
+| `@clerk/nextjs` 6.39.10 peer range on `next`                                                                                            | 15.2.3  | `^13.5.7 \|\| ^14.2.25 \|\| ^15.2.3 \|\| ^16`. 15.5.29 satisfies it.                                                                                                                                                                                                              |
+| `@clerk/nextjs` 6.39.10 peer range on `react`                                                                                           | 19.0.3  | `^18.0.0 \|\| ~19.0.3 \|\| ~19.1.4 \|\| ~19.2.3 \|\| ~19.3.0-0`. The previous `react@19.0.0` did not satisfy it and `pnpm install` warned; 19.0.9 is the newest 19.0 patch and satisfies it without leaving the 19.0 line. `next` 15.5.29 asks only `^18.2.0 \|\| ^19.0.0`.       |
 
 **Three identifiers, one vulnerability, and one of them looks broken.** `GHSA-9qr9-h5gf-34mp` is
 the advisory record. `CVE-2025-55182` is the identifier the vulnerability databases recognise: NVD
@@ -950,7 +950,7 @@ until then, not after: the move to 16 is planned separately before that date. It
 change - 16 fails `next build` with this app's custom webpack config, removes `next lint`, and
 deprecates `middleware.ts`.
 
-Clerk compatibility does not block either move: `@clerk/nextjs` 6.37.5 asks
+Clerk compatibility does not block either move: `@clerk/nextjs` 6.39.10 asks
 `^13.5.7 || ^14.2.25 || ^15.2.3 || ^16` of `next`. Re-check against the installed package rather
 than this sentence if Clerk itself is upgraded.
 
