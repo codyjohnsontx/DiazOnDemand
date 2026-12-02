@@ -432,8 +432,10 @@ state with Mux's message. Webhook _transport_ was simulated for that run - see "
 
 Every signed-in member, Free or Premium, writes a journal entry for a training session at `/journal`:
 a date, a discipline, the courses they worked on, each with an outcome of Worked or Didn't work, and
-an optional note. It is web only. Each course is tagged by its curriculum key, which the code calls a
-`track`, from `packages/shared/src/curriculum.ts`, validated against that curriculum on every write.
+an optional note. It is web only. The entry records each course worked on as its curriculum key,
+which the code calls a `track` (`JournalEntryItem.track`), from `packages/shared/src/curriculum.ts`,
+validated against that curriculum on every write. These keys are not linked to `Course` records in
+the database.
 
 - **Writing** (`POST /journal`, `PATCH /journal/:id`) needs only the one-time adult confirmation
   (`POST /journal/adult-confirmation`); without it the API answers 403. The journal is not a
