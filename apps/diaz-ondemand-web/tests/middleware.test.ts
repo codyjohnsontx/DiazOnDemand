@@ -239,6 +239,21 @@ describe('without real Clerk keys', () => {
   });
 });
 
+describe('a production build without real Clerk keys', () => {
+  it.each<[string, MiddlewareEnv, RegExp]>([
+    ['no Clerk keys at all', {}, /Missing publishableKey/],
+    [
+      'placeholder keys from .env.example',
+      { publishableKey: PLACEHOLDER_PUBLISHABLE_KEY, secretKey: PLACEHOLDER_SECRET_KEY },
+      /Publishable key not valid/,
+    ],
+  ])('still runs Clerk, which refuses %s on the public home page', async (_label, keys, error) => {
+    vi.stubEnv('NODE_ENV', 'production');
+
+    await expect(run('false', '/', PAGE_REQUEST, keys)).rejects.toThrow(error);
+  });
+});
+
 describe('with real Clerk keys and the dev bypass on', () => {
   // Unchanged by the no-keys path: Clerk still wraps every request, and the
   // bypass skips only its protect() call.

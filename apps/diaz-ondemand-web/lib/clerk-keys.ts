@@ -31,3 +31,12 @@ export function isClerkPublishableKey(key: string | undefined): boolean {
   const frontendApi = decoded.slice(0, -1);
   return !frontendApi.includes('$') && frontendApi.includes('.');
 }
+
+/**
+ * Whether the app runs on Clerk: `clerkMiddleware` wraps every request and `<ClerkProvider>`
+ * and server-side `auth()` are used. Always in a production build, so a missing or invalid key
+ * there still fails loudly in Clerk; otherwise only with a key Clerk would accept.
+ */
+export const clerkInUse =
+  process.env.NODE_ENV === 'production' ||
+  isClerkPublishableKey(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);

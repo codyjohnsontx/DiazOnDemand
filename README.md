@@ -157,13 +157,13 @@ Every `.env.example` ships the auth bypass flags as `false`, so a fresh copy lea
 with no working auth: it rejects the walkthrough below with `401` until you enable the bypass
 or configure real Clerk credentials.
 
-A verbatim copy of the web example starts cleanly even though both of its Clerk keys are
-placeholders. `apps/diaz-ondemand-web/middleware.ts` constructs `clerkMiddleware` only when
-`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is a key Clerk would accept (`isClerkPublishableKey` in
-`apps/diaz-ondemand-web/lib/clerk-keys.ts`, a copy of Clerk's own check), and the app skips
-`<ClerkProvider>` and every server-side `auth()` call on the same test. Without a real key -
-the placeholder, an empty value, or no web `.env` at all - and in development and production
-builds alike:
+A verbatim copy of the web example starts cleanly under `pnpm dev` even though both of its
+Clerk keys are placeholders. Outside a production build, `apps/diaz-ondemand-web/middleware.ts`
+constructs `clerkMiddleware` only when `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` is a key Clerk would
+accept, and the app skips `<ClerkProvider>` and every server-side `auth()` call on the same test
+(`clerkInUse` in `apps/diaz-ondemand-web/lib/clerk-keys.ts`; `isClerkPublishableKey` there is a
+copy of Clerk's own check). Without a real key - the placeholder, an empty value, or no web
+`.env` at all:
 
 - public pages (`/`, `/library`, `/privacy`, `/subscribe`, ...) render;
 - the protected routes listed in `middleware.ts` (`/account`, `/favorites`, `/journal`,
@@ -172,7 +172,10 @@ builds alike:
 
 Before that check existed, `clerkMiddleware` wrapped every request and asserted its keys in the
 Edge runtime before any handler ran, so a verbatim copy of the example answered every route,
-`/` included, with a `500` (`Publishable key not valid`).
+`/` included, with a `500` (`Publishable key not valid`). A production build (`NODE_ENV=production`,
+as `next build` and every Vercel deploy set it) still does exactly that: it always runs on Clerk,
+so a deploy with a missing or invalid key fails loudly on every route instead of looking like a
+working site where nobody can sign in.
 
 What actually works, each verified by running it:
 

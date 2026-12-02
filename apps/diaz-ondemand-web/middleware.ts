@@ -1,6 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { type NextRequest, NextResponse } from 'next/server';
-import { isClerkPublishableKey } from './lib/clerk-keys';
+import { clerkInUse } from './lib/clerk-keys';
 
 // /subscribe itself is public: it is the sales page a prospective member
 // reaches before they have an account, and it asks them to sign in only when
@@ -18,7 +18,6 @@ const isProtectedRoute = createRouteMatcher([
 // the shared app config module.
 const devBypassEnabled =
   process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_DEV_BYPASS_AUTH === 'true';
-const clerkKeysConfigured = isClerkPublishableKey(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const comingSoonEnabled =
   process.env.VOD_COMING_SOON === 'true' || process.env.NEXT_PUBLIC_VOD_COMING_SOON === 'true';
 
@@ -60,10 +59,11 @@ const withClerk = clerkMiddleware(
   },
 );
 
-// Used when the publishable key is missing or a placeholder, as in a verbatim
-// copy of .env.example. clerkMiddleware is never constructed then: it asserts
-// its keys before any handler runs, so wrapping requests in it answered every
-// route - the public home page included - with a 500. Protected routes are
+// Used outside a production build when the publishable key is missing or a
+// placeholder, as in a verbatim copy of .env.example. clerkMiddleware is never
+// constructed then: it asserts its keys before any handler runs, so wrapping
+// requests in it answered every route - the public home page included - with a
+// 500. Protected routes are
 // still never served without the dev bypass; they go to /sign-in, which says
 // member access is not configured.
 function withoutClerk(req: NextRequest) {
@@ -79,7 +79,7 @@ function withoutClerk(req: NextRequest) {
   return NextResponse.redirect(new URL('/sign-in', req.url), 307);
 }
 
-export default clerkKeysConfigured ? withClerk : withoutClerk;
+export default clerkInUse ? withClerk : withoutClerk;
 
 export const config = {
   matcher: [
