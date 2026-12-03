@@ -495,7 +495,7 @@ runner, `apps/api`, `packages/shared` and `apps/diaz-ondemand-web`, use vitest, 
 carry React Native's transform. `jest.config.js` maps `@diaz/shared` to its TypeScript source because Jest's CommonJS
 resolver cannot follow that package's ESM-only `exports`, and sets no `testMatch`, so Jest's own
 defaults pick up a `.test.ts` as readily as a `.test.tsx`.
-Two things a new test here runs into: `@clerk/clerk-expo` has to be mocked rather than loaded,
+Two things a new test here runs into: `@clerk/expo` has to be mocked rather than loaded,
 because Babel transforms clerk-js in full and the suite goes from seconds to minutes, and a hook
 mock must return one stable object, or a screen whose API client is memoised on `getToken` re-runs
 its effect forever and the test times out rather than failing.
@@ -510,8 +510,8 @@ with `npx expo install --fix` then `npx expo-doctor`.
 
 Three things that bite on an SDK bump here:
 - The `tokenCache` prop passed to `ClerkProvider` in `App.tsx` is the only reason the session token
-  lives in `SecureStore`. Drop it and `@clerk/clerk-expo` falls back to an in-memory cache
-  (`createClerkInstance.js` defaults `tokenCache = MemoryTokenCache`) with no error and no warning,
+  lives in `SecureStore`. Drop it and `@clerk/expo` falls back to an in-memory cache
+  (`createClerkInstance.js` starts from `MemoryTokenCache`) with no error and no warning,
   silently voiding the storage property behind the sign-in entry above.
 - `expo-av` still ships in SDK 54 and its native module is present in Expo Go 54, but SDK 55 removes
   it. `LessonScreen` in `src/mobile-app.tsx` is the only caller and has to move to `expo-video`

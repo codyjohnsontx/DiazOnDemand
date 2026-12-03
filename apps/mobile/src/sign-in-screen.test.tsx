@@ -5,12 +5,12 @@
  * again through "Use a different email" - so every path it has taken is pinned
  * here, and so is the code step, where the same rule has to hold one step later.
  *
- * `@clerk/clerk-expo` is mocked rather than loaded: the real package pulls in
+ * `@clerk/expo` is mocked rather than loaded: the real package pulls in
  * clerk-js, which Babel has to transform in full and which turns a unit test into
- * a multi-minute one. The mock keeps the two things the screen actually depends
- * on - the `useSignIn` shape and the `clerkError` marker that
- * `isClerkAPIResponseError` tests for - so "Clerk answered" and "Clerk never
- * answered" stay distinguishable exactly as they are in the app.
+ * a multi-minute one. The mocks keep the two things the screen actually depends
+ * on - the legacy `useSignIn` shape from `@clerk/expo/legacy` and the `clerkError`
+ * marker that `isClerkAPIResponseError` tests for - so "Clerk answered" and "Clerk
+ * never answered" stay distinguishable exactly as they are in the app.
  */
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 // Babel hoists the `jest.mock` calls below above this import, so the screen is
@@ -25,8 +25,11 @@ const mockSignIn = {
 };
 const mockSetActive = jest.fn();
 
-jest.mock('@clerk/clerk-expo', () => ({
+jest.mock('@clerk/expo/legacy', () => ({
   useSignIn: () => ({ isLoaded: true, signIn: mockSignIn, setActive: mockSetActive }),
+}));
+
+jest.mock('@clerk/expo', () => ({
   // The real guard reports whether the error came from the Clerk API at all; it
   // keys off the `clerkError` marker every ClerkAPIResponseError carries.
   isClerkAPIResponseError: (error: unknown) =>

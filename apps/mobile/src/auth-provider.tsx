@@ -1,4 +1,4 @@
-import { useAuth, useClerk } from '@clerk/clerk-expo';
+import { useAuth, useClerk } from '@clerk/expo';
 import type { ReactNode } from 'react';
 import { createContext, useContext } from 'react';
 

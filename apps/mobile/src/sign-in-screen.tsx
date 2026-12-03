@@ -1,4 +1,5 @@
-import { isClerkAPIResponseError, useSignIn } from '@clerk/clerk-expo';
+import { isClerkAPIResponseError } from '@clerk/expo';
+import { useSignIn } from '@clerk/expo/legacy';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,

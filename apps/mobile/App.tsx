@@ -1,5 +1,5 @@
 import 'react-native-gesture-handler';
-import { ClerkProvider, useAuth } from '@clerk/clerk-expo';
+import { ClerkProvider, useAuth } from '@clerk/expo';
 import * as SecureStore from 'expo-secure-store';
 import type React from 'react';
 import { ActivityIndicator, Text } from 'react-native';
