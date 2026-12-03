@@ -93,6 +93,36 @@ export function isUnsignedPaidPlaybackAllowed(source: NodeJS.ProcessEnv): boolea
   return !isDeployment(source.NODE_ENV, source.DATABASE_URL);
 }
 
+/**
+ * The web origins whose Clerk session tokens the API accepts, from the
+ * comma-separated `CLERK_AUTHORIZED_PARTIES`. A token minted in a browser
+ * carries that page's origin as its `azp` claim, and AuthService refuses one
+ * whose `azp` is not listed here. Blank entries are dropped, so an unset or
+ * empty value yields an empty list, which AuthService treats as "not
+ * configured" and refuses every token rather than checking nothing.
+ */
+export function parseAuthorizedParties(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+/**
+ * True when `entry` is exactly a web origin - scheme, host and optional port,
+ * with no path, query or trailing slash - which is the form `azp` takes and the
+ * form Clerk compares against byte for byte. Anything else could never match a
+ * real token, so startup refuses it instead of letting every request 401.
+ */
+function isBareOrigin(entry: string): boolean {
+  try {
+    const url = new URL(entry);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === entry;
+  } catch {
+    return false;
+  }
+}
+
 const apiEnvSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -104,6 +134,7 @@ const apiEnvSchema = z
     DEFAULT_DEV_CLERK_USER_ID: z.string().default('dev_clerk_user'),
     CLERK_SECRET_KEY: z.string().optional(),
     CLERK_JWT_ISSUER: z.string().url().optional(),
+    CLERK_AUTHORIZED_PARTIES: z.string().optional(),
     CLERK_WEBHOOK_SIGNING_SECRET: z.string().optional(),
     STRIPE_SECRET_KEY: z.string().optional(),
     STRIPE_WEBHOOK_SECRET: z.string().optional(),
@@ -153,6 +184,29 @@ const apiEnvSchema = z
         code: z.ZodIssueCode.custom,
         path: ['CLERK_JWT_ISSUER'],
         message: 'required when DEV_BYPASS_AUTH=false',
+      });
+    }
+
+    const authorizedParties = parseAuthorizedParties(value.CLERK_AUTHORIZED_PARTIES);
+
+    if (value.DEV_BYPASS_AUTH === 'false' && authorizedParties.length === 0) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLERK_AUTHORIZED_PARTIES'],
+        message:
+          'required when DEV_BYPASS_AUTH=false - a comma-separated list of the web origins allowed to call the API, such as https://app.example.com',
+      });
+    }
+
+    const malformedParties = authorizedParties.filter((entry) => !isBareOrigin(entry));
+
+    if (malformedParties.length > 0) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLERK_AUTHORIZED_PARTIES'],
+        message: `every entry must be a bare http(s) origin with no path or trailing slash, such as https://app.example.com - got ${malformedParties
+          .map((entry) => JSON.stringify(entry))
+          .join(', ')}`,
       });
     }
 
