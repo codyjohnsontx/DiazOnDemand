@@ -4,6 +4,7 @@ import {
   isDevAuthBypassEnabled,
   isLoopbackDatabaseUrl,
   isUnsignedPaidPlaybackAllowed,
+  parseAuthorizedParties,
   validateApiEnv,
 } from '../config/env.js';
 
@@ -16,6 +17,7 @@ function envWithoutBypass(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
     DEV_BYPASS_AUTH: 'false',
     CLERK_SECRET_KEY: 'sk_test_key',
     CLERK_JWT_ISSUER: 'https://tenant.clerk.accounts.dev',
+    CLERK_AUTHORIZED_PARTIES: 'https://app.example.com',
     ...overrides,
   };
 }
@@ -434,6 +436,11 @@ describe('existing startup refusals', () => {
     expect(() => validateApiEnv(envWithoutBypass({ CLERK_JWT_ISSUER: undefined }))).toThrow(
       /CLERK_JWT_ISSUER: required when DEV_BYPASS_AUTH=false/,
     );
+    for (const CLERK_AUTHORIZED_PARTIES of [undefined, '', ' , ']) {
+      expect(() => validateApiEnv(envWithoutBypass({ CLERK_AUTHORIZED_PARTIES }))).toThrow(
+        /CLERK_AUTHORIZED_PARTIES: required when DEV_BYPASS_AUTH=false/,
+      );
+    }
   });
 
   it('requires a monthly price when Stripe is enabled', () => {
@@ -584,5 +591,48 @@ describe('a deployment started without NODE_ENV', () => {
         CLERK_WEBHOOK_SIGNING_SECRET: 'whsec_clerk',
       }),
     ).not.toThrow();
+  });
+});
+
+describe('CLERK_AUTHORIZED_PARTIES', () => {
+  it('parses a comma-separated list, trimming and dropping blank entries', () => {
+    expect(parseAuthorizedParties(' https://app.example.com ,, http://localhost:3000 ')).toEqual([
+      'https://app.example.com',
+      'http://localhost:3000',
+    ]);
+    expect(parseAuthorizedParties(undefined)).toEqual([]);
+    expect(parseAuthorizedParties('')).toEqual([]);
+  });
+
+  it('accepts bare http(s) origins, ports included', () => {
+    expect(() =>
+      validateApiEnv(
+        envWithoutBypass({
+          CLERK_AUTHORIZED_PARTIES: 'https://app.example.com,http://localhost:3000',
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  // azp is compared byte for byte, so each of these would refuse every web
+  // token at request time. Refusing them at startup names the mistake instead.
+  it('refuses an entry that could never equal a token azp', () => {
+    for (const entry of [
+      'https://app.example.com/',
+      'https://app.example.com/path',
+      'https://APP.example.com',
+      'app.example.com',
+      'ftp://app.example.com',
+    ]) {
+      expect(() =>
+        validateApiEnv(
+          envWithoutBypass({ CLERK_AUTHORIZED_PARTIES: `https://ok.example.com,${entry}` }),
+        ),
+      ).toThrow(/CLERK_AUTHORIZED_PARTIES: every entry must be a bare http\(s\) origin/);
+    }
+  });
+
+  it('is not required while the dev bypass is on', () => {
+    expect(() => validateApiEnv({ DATABASE_URL: LOCAL_DB, DEV_BYPASS_AUTH: 'true' })).not.toThrow();
   });
 });

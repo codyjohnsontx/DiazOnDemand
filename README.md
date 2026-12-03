@@ -100,7 +100,11 @@ Auth (Clerk):
 
 - `CLERK_PUBLISHABLE_KEY`
 - `CLERK_SECRET_KEY`
-- `CLERK_JWT_ISSUER`
+- `CLERK_JWT_ISSUER` (the instance's Frontend API URL; every session token's `iss` must match it
+  exactly, ignoring a trailing slash, or the request gets `401`)
+- `CLERK_AUTHORIZED_PARTIES` (comma-separated web origins whose session tokens the API accepts,
+  checked against the token's `azp` claim; bare origins, no trailing slash. Expo tokens carry
+  no `azp` and are accepted without an entry)
 - `CLERK_WEBHOOK_SIGNING_SECRET` (signing secret of the Clerk `user.deleted` webhook; optional
   locally, **required on any deployment** - see "Member Journal")
 - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
@@ -201,8 +205,8 @@ What actually works, each verified by running it:
   `@clerk/nextjs: Missing secretKey` as a `500` on every route, `/` included; the secret key
   alone changes nothing, because an empty publishable key still means a dev server runs
   without Clerk; and putting `CLERK_SECRET_KEY` in the root `.env` has no effect at all, since
-  Next.js does not read that file. The API separately needs `CLERK_SECRET_KEY` and
-  `CLERK_JWT_ISSUER` in the root `.env`.
+  Next.js does not read that file. The API separately needs `CLERK_SECRET_KEY`,
+  `CLERK_JWT_ISSUER` and `CLERK_AUTHORIZED_PARTIES` in the root `.env`.
 
 3. Generate Prisma client and run migration:
 
@@ -481,7 +485,7 @@ until `CLERK_WEBHOOK_SIGNING_SECRET` is set:
   identities diverge only if you point one of those at a different id. A client without its flag
   simply sends no credentials. All three default to `false` in `.env.example`.
 - API reads `x-dev-user-id` header and auto-upserts a user.
-- For real Clerk auth, each app needs its own keys in its own `.env`: the API needs `CLERK_SECRET_KEY` and `CLERK_JWT_ISSUER` (for example `https://your-tenant.clerk.accounts.dev`) in the root `.env`; the web app needs **both** `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/diaz-ondemand-web/.env`; Expo needs `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/mobile/.env`. The web/mobile clients then forward bearer tokens to the API.
+- For real Clerk auth, each app needs its own keys in its own `.env`: the API needs `CLERK_SECRET_KEY`, `CLERK_JWT_ISSUER` (for example `https://your-tenant.clerk.accounts.dev`) and `CLERK_AUTHORIZED_PARTIES` (for example `http://localhost:3000`) in the root `.env`; the web app needs **both** `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/diaz-ondemand-web/.env`; Expo needs `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/mobile/.env`. The web/mobile clients then forward bearer tokens to the API.
 - A signed-out page load of a protected web route redirects to the app's own `/sign-in` with a
   `redirect_url` back to it, because `middleware.ts` passes `signInUrl: '/sign-in'` to
   `clerkMiddleware`; without that, Clerk sends it to the hosted Account Portal on another domain.
@@ -1348,6 +1352,7 @@ pre-deploy checklist above for why each exists.
 | `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_KEY_PRIVATE` | Required on any deployment, as a pair.                                   |
 | `STRIPE_WEBHOOK_SECRET`                         | Required whenever `STRIPE_SECRET_KEY` is set, which it is.               |
 | `CLERK_SECRET_KEY`, `CLERK_JWT_ISSUER`          | Required whenever `DEV_BYPASS_AUTH` is false.                            |
+| `CLERK_AUTHORIZED_PARTIES`                      | Required whenever `DEV_BYPASS_AUTH` is false. See below.                 |
 | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID_MONTHLY`  | Billing is live, so both.                                                |
 | `CORS_ORIGIN`                                   | See step 4.                                                              |
 | `WEB_APP_URL`                                   | Where Stripe checkout returns the member to.                             |
@@ -1358,6 +1363,24 @@ pre-deploy checklist above for why each exists.
 
 Do not set `NODE_ENV`. Every deployment check keys on `isDeployment`, which is already true
 because `DATABASE_URL` is not loopback.
+
+The two Clerk token settings fail at request time, not at boot, when they are present but wrong,
+and either mistake refuses **every** signed-in request with `401`:
+
+- `CLERK_JWT_ISSUER` must be exactly the Frontend API URL of the Clerk instance the deployed web
+  and mobile apps sign in to - the `iss` claim of its session tokens, such as
+  `https://clerk.your-domain.com` for a production instance or `https://<name>.clerk.accounts.dev`
+  for a development one. Only a trailing slash is ignored. If in doubt, sign in on the deployed
+  web app, run `await window.Clerk.session.getToken()` in the browser console, and copy the
+  `iss` from the decoded token.
+- `CLERK_AUTHORIZED_PARTIES` lists the web origins allowed to call the API, comma-separated,
+  matched exactly against each token's `azp` claim, which is the origin of the page the token
+  was minted on: `https://your-web-domain.com,https://www.your-web-domain.com`. Scheme
+  included, no path, no trailing slash; the API refuses to start on an entry that is not a bare
+  origin. It is usually the web origins already in `CORS_ORIGIN`, without `localhost`. Add a Vercel preview
+  domain only if previews sign in against this API. The Expo app needs no entry: a native
+  request to Clerk sends no `Origin`, so its tokens carry no `azp`, and the API accepts a token
+  without one (see `AuthService` in `apps/api/src/auth/auth.service.ts`).
 
 #### 4. CORS - the most likely first failure
 
