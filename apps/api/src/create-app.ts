@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module.js';
 import { validateApiEnv, type ApiEnv } from './config/env.js';
@@ -74,7 +75,9 @@ export async function createApiApp(): Promise<{ app: INestApplication; env: ApiE
   loadRootEnvFile();
 
   const env = validateApiEnv(process.env);
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  // Express announces itself on every response by default; nothing needs to know.
+  app.disable('x-powered-by');
 
   const corsOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim());
 
