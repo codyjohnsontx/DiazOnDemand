@@ -4,7 +4,7 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-packageExtensionsChecksum: 80361fd6ae83b067a3cb6667ec48b772
+packageExtensionsChecksum: a041944a4ac124eea59baa2f6e0ad42f
 
 importers:
 
@@ -860,6 +860,7 @@ packages:
       '@clerk/expo-google-signin': '>=0.1.0'
       '@clerk/expo-native-components': '>=1.0.0'
       '@clerk/expo-passkeys': '>=0.0.6'
+      '@types/react': '*'
       expo: '>=54 <59'
       expo-apple-authentication: '>=7.0.0'
       expo-application: '>=5.0.0'
@@ -882,6 +883,8 @@ packages:
       '@clerk/expo-native-components':
         optional: true
       '@clerk/expo-passkeys':
+        optional: true
+      '@types/react':
         optional: true
       expo-apple-authentication:
         optional: true
@@ -922,8 +925,12 @@ packages:
     resolution: {integrity: sha512-CTHozGsfWFjadjX7kVHe4DrCq5cbezgoBiOt7HtSmFsu0IKvqjjJiwqPboAiqiNBgcCrVxu+SL2xIxZs8gP6eQ==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
+      '@types/react': '*'
       react: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
       react-dom: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   '@clerk/shared@3.48.1':
     resolution: {integrity: sha512-O49N5m4QkkSDh40hrLV38vbrSeJaxuBIq+1WA/cuHFyQ5uqeiTUI4I5UzyjNoq5MedJrU20VcbQB5Exy9V/FAg==}
@@ -7739,6 +7746,7 @@ snapshots:
       react-native: 0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10)
       react-native-url-polyfill: 4.0.0(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10))
     optionalDependencies:
+      '@types/react': 19.1.17
       expo-application: 7.0.8(expo@54.0.36(@babel/core@7.29.0)(bufferutil@4.1.0)(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10))(react@19.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10))
       expo-auth-session: 7.0.11(expo@54.0.36(@babel/core@7.29.0)(bufferutil@4.1.0)(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10))(react@19.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10))(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10))(react@19.1.0)
       expo-constants: 18.0.13(expo@54.0.36(@babel/core@7.29.0)(bufferutil@4.1.0)(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10))(react@19.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10))(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10))
@@ -7747,7 +7755,6 @@ snapshots:
       expo-web-browser: 15.0.11(expo@54.0.36(@babel/core@7.29.0)(bufferutil@4.1.0)(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10))(react@19.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10))(react-native@0.81.5(@babel/core@7.29.0)(@types/react@19.1.17)(bufferutil@4.1.0)(react@19.1.0)(utf-8-validate@5.0.10))
       react-dom: 19.1.0(react@19.1.0)
     transitivePeerDependencies:
-      - '@types/react'
       - bufferutil
       - immer
       - mppx
@@ -7776,8 +7783,8 @@ snapshots:
       '@clerk/shared': 4.52.0(@types/react@19.1.17)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
       react: 19.1.0
       react-dom: 19.1.0(react@19.1.0)
-    transitivePeerDependencies:
-      - '@types/react'
+    optionalDependencies:
+      '@types/react': 19.1.17
 
   '@clerk/shared@3.48.1(@types/react@19.2.14)(react-dom@19.0.9(react@19.0.9))(react@19.0.9)':
     dependencies:
