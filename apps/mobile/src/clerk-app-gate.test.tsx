@@ -5,6 +5,7 @@
  * screen with a Retry that reloads Clerk, and never the sign-in form, because a
  * signed-in member launching offline would otherwise be shown it.
  */
+import { ActivityIndicator } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 // Babel hoists the `jest.mock` calls below above this import.
 import { ClerkAppGate } from './clerk-app-gate';
@@ -74,6 +75,7 @@ it('shows the unreachable screen, not the sign-in form, when Clerk failed to loa
 it('keeps the spinner while Clerk is still loading', () => {
   const tree = render();
 
+  expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(1);
   expect(visibleText(tree)).not.toContain(unreachable);
   expect(visibleText(tree)).not.toContain('sign-in form');
 });
