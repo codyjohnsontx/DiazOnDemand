@@ -5,11 +5,11 @@
  * again through "Use a different email" - so every path it has taken is pinned
  * here, and so is the code step, where the same rule has to hold one step later.
  *
- * `@clerk/clerk-expo` is mocked rather than loaded: the real package pulls in
+ * `@clerk/expo` is mocked rather than loaded: the real package pulls in
  * clerk-js, which Babel has to transform in full and which turns a unit test into
- * a multi-minute one. The mock keeps the two things the screen actually depends
- * on - the `useSignIn` shape and the `clerkError` marker that
- * `isClerkAPIResponseError` tests for - so "Clerk answered" and "Clerk never
+ * a multi-minute one. The mocks keep the two things the screen actually depends
+ * on - the legacy `useSignIn` shape from `@clerk/expo/legacy` and the error class
+ * that `isClerkAPIResponseError` tests for - so "Clerk answered" and "Clerk never
  * answered" stay distinguishable exactly as they are in the app.
  */
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -25,12 +25,23 @@ const mockSignIn = {
 };
 const mockSetActive = jest.fn();
 
-jest.mock('@clerk/clerk-expo', () => ({
+jest.mock('@clerk/expo/legacy', () => ({
   useSignIn: () => ({ isLoaded: true, signIn: mockSignIn, setActive: mockSetActive }),
-  // The real guard reports whether the error came from the Clerk API at all; it
-  // keys off the `clerkError` marker every ClerkAPIResponseError carries.
-  isClerkAPIResponseError: (error: unknown) =>
-    typeof error === 'object' && error !== null && 'clerkError' in error,
+}));
+
+jest.mock('@clerk/expo', () => ({
+  // Clerk Core 3's guard (`createErrorTypeGuard(ClerkAPIResponseError)` in
+  // @clerk/shared 4.x) accepts an error whose class carries
+  // `static kind = 'ClerkAPIResponseError'`, or an instance of that class. It throws on
+  // a missing argument and rejects a plain Error carrying only a `clerkError` marker,
+  // which is all Core 2 used to check.
+  isClerkAPIResponseError: (error: unknown) => {
+    if (!error) throw new TypeError('ClerkAPIResponseError type guard requires an error object');
+    return (
+      typeof error === 'object' &&
+      (error as { constructor?: { kind?: string } }).constructor?.kind === 'ClerkAPIResponseError'
+    );
+  },
 }));
 
 jest.mock('react-native-safe-area-context', () => {
@@ -38,13 +49,22 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: View };
 });
 
+/** Stands in for Clerk's ClerkAPIResponseError: same class `kind`, same fields. */
+class ClerkAPIResponseErrorDouble extends Error {
+  static kind = 'ClerkAPIResponseError';
+  clerkError = true;
+  status = 422;
+  errors: { code: string; message: string; longMessage: string }[];
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.errors = [{ code, message, longMessage: message }];
+  }
+}
+
 /** The shape Clerk answers an unknown identifier with. */
 function clerkAnswer(code: string, message: string) {
-  return Object.assign(new Error(message), {
-    clerkError: true,
-    status: 422,
-    errors: [{ code, message, longMessage: message }],
-  });
+  return new ClerkAPIResponseErrorDouble(code, message);
 }
 
 const unknownIdentifier = "Couldn't find your account.";

@@ -495,7 +495,7 @@ runner, `apps/api`, `packages/shared` and `apps/diaz-ondemand-web`, use vitest, 
 carry React Native's transform. `jest.config.js` maps `@diaz/shared` to its TypeScript source because Jest's CommonJS
 resolver cannot follow that package's ESM-only `exports`, and sets no `testMatch`, so Jest's own
 defaults pick up a `.test.ts` as readily as a `.test.tsx`.
-Two things a new test here runs into: `@clerk/clerk-expo` has to be mocked rather than loaded,
+Two things a new test here runs into: `@clerk/expo` has to be mocked rather than loaded,
 because Babel transforms clerk-js in full and the suite goes from seconds to minutes, and a hook
 mock must return one stable object, or a screen whose API client is memoised on `getToken` re-runs
 its effect forever and the test times out rather than failing.
@@ -510,8 +510,8 @@ with `npx expo install --fix` then `npx expo-doctor`.
 
 Three things that bite on an SDK bump here:
 - The `tokenCache` prop passed to `ClerkProvider` in `App.tsx` is the only reason the session token
-  lives in `SecureStore`. Drop it and `@clerk/clerk-expo` falls back to an in-memory cache
-  (`createClerkInstance.js` defaults `tokenCache = MemoryTokenCache`) with no error and no warning,
+  lives in `SecureStore`. Drop it and `@clerk/expo` falls back to an in-memory cache
+  (`createClerkInstance.js` starts from `MemoryTokenCache`) with no error and no warning,
   silently voiding the storage property behind the sign-in entry above.
 - `expo-av` still ships in SDK 54 and its native module is present in Expo Go 54, but SDK 55 removes
   it. `LessonScreen` in `src/mobile-app.tsx` is the only caller and has to move to `expo-video`
@@ -787,16 +787,21 @@ types built `React.ReactNode` from React 18 while the app built `ReactNode` from
 `apps/diaz-ondemand-web/components/auth-provider.tsx` passes as React 19 `ReactNode`.
 `skipLibCheck` covers none of it, because the mismatch is at the usage site rather than inside
 the declaration file. The hoist choice varies between installs, so it looked intermittent.
+Mobile's `@clerk/expo@4.18.0` and `@clerk/react@6.20.0` have the same gap: their `.d.ts` files
+use React types (`JSX.Element`, `import type ... from 'react'`) without the peer.
 
 The `pnpm.packageExtensions` block in the root `package.json` declares that missing peer for
-all four, so each resolves `@types/react` from its consumer and never consults the hoisted
+all six, so each resolves `@types/react` from its consumer and never consults the hoisted
 store. Treat those entries as instances of a rule, not a fixed list: any dependency whose
 shipped `.d.ts` imports React types but omits the `@types/react` peer belongs in the same
 block, including a transitive one like `@clerk/shared` that no workspace manifest names. A
 dependency that resolves `@types/react` correctly carries an `(@types/react@...)` suffix on
 its `pnpm-lock.yaml` snapshot key, whether it declares the peer itself the way
 `@mux/mux-player-react` does or gets it from this block; a missing suffix is the signal to
-extend the block.
+extend the block. A suffix is not proof on its own, though: one can be passed up from a child's
+peer with nothing linked beside the package, which is how `@clerk/react@6.20.0` looked covered
+while `node_modules/.pnpm/@clerk+react@6.20.0_*/node_modules/@types` did not exist. Check that
+directory.
 
 Test the block rather than the current hoist, in a disposable install outside this repository.
 Boundaries above forbids mutating `node_modules`, and a real install is half the test anyway:
