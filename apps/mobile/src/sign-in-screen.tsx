@@ -31,7 +31,7 @@ const colors = {
 // Every message the sign-in screen can show is written here, by us. Clerk's own
 // `longMessage`/`message` is never rendered: it distinguishes an unknown identifier
 // from a real member's, which turns this screen into a membership oracle.
-const messages = {
+export const messages = {
   invalidEmail: 'Enter a valid email address, for example you@example.com.',
   unreachable: 'We could not reach the sign-in service. Check your connection and try again.',
   codeRejected:

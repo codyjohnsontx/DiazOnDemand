@@ -1,16 +1,16 @@
 import 'react-native-gesture-handler';
-import { ClerkProvider, useAuth } from '@clerk/expo';
+import { ClerkProvider } from '@clerk/expo';
 import * as SecureStore from 'expo-secure-store';
 import type React from 'react';
-import { ActivityIndicator, Text } from 'react-native';
+import { Text } from 'react-native';
 import {
   SafeAreaProvider,
   SafeAreaView,
   initialWindowMetrics,
 } from 'react-native-safe-area-context';
-import { AuthTokenProvider, StaticAuthTokenProvider } from './src/auth-provider';
+import { StaticAuthTokenProvider } from './src/auth-provider';
+import { ClerkAppGate } from './src/clerk-app-gate';
 import { MobileApp } from './src/mobile-app';
-import { SignInScreen } from './src/sign-in-screen';
 
 const tokenCache = {
   async getToken(key: string) {
@@ -60,39 +60,6 @@ export default function App() {
         }) as React.JSX.Element
       }
     </SafeAreaProvider>
-  );
-}
-
-function ClerkAppGate() {
-  const { isLoaded, isSignedIn } = useAuth();
-
-  if (!isLoaded) {
-    return <LoadingScreen />;
-  }
-
-  if (!isSignedIn) {
-    return <SignInScreen />;
-  }
-
-  return (
-    <AuthTokenProvider>
-      <MobileApp />
-    </AuthTokenProvider>
-  );
-}
-
-function LoadingScreen() {
-  return (
-    <SafeAreaView
-      style={{
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#08090b',
-      }}
-    >
-      <ActivityIndicator color="#c44a2d" />
-    </SafeAreaView>
   );
 }
 
