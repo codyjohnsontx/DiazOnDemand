@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../lib/api-shared';
-import { loadLesson, type ApiFetcher } from '../lib/lesson-load';
+import {
+  loadLesson,
+  reconcileFavorite,
+  reconcileProgress,
+  type ApiFetcher,
+  type MemberWrite,
+} from '../lib/lesson-load';
 
 const course = { id: 'course-1', programId: 'program-1', lessons: [] };
 const programs = [{ id: 'program-1', courses: [] }];
@@ -102,5 +108,110 @@ describe('loadLesson', () => {
         fetchWithoutSession: clerkNeverLoads,
       }),
     ).rejects.toMatchObject({ status: 402 });
+  });
+});
+
+function progressEntry(lessonId: string, lastPositionSeconds: number, completed: boolean) {
+  return {
+    id: `progress-${lessonId}`,
+    userId: 'member',
+    lessonId,
+    lastPositionSeconds,
+    completed,
+    updatedAt: '2026-12-10T00:00:00.000Z',
+  };
+}
+
+describe('reconciling a load with what the member did while it ran', () => {
+  it('keeps a favorite saved after the favorites snapshot was read', async () => {
+    // ReadSnapshot -> Mutate -> FinishLoad: /favorites answers before the
+    // member's POST lands, and /programs is still pending when it does.
+    let releasePrograms: (value: unknown) => void = () => {};
+    const programsPending = new Promise((resolve) => {
+      releasePrograms = resolve;
+    });
+    const serverFavorites = new Set<string>();
+    const memberApi = vi.fn(async (path: string) => {
+      if (path === '/lessons/lesson-free') return freeLesson;
+      if (path === '/courses/course-1') return course;
+      if (path === '/programs') return programsPending.then(() => programs);
+      if (path === '/progress') return [];
+      if (path === '/favorites') return [...serverFavorites].map((lessonId) => ({ lessonId }));
+      throw new Error(`unexpected request ${path}`);
+    }) as unknown as ApiFetcher;
+
+    const writesDuringLoad: MemberWrite[] = [];
+    const loading = loadLesson('lesson-free', {
+      status: 'signed-in',
+      fetchWithSession: memberApi,
+      fetchWithoutSession: clerkNeverLoads,
+    });
+    await vi.waitFor(() => expect(memberApi).toHaveBeenCalledWith('/favorites'));
+
+    // The member's save lands: the server and the page both hold it now.
+    serverFavorites.add('lesson-free');
+    writesDuringLoad.push({ kind: 'favorite', lessonId: 'lesson-free' });
+    const pageShows = true;
+
+    releasePrograms(undefined);
+    const loaded = await loading;
+    const snapshot = loaded!.favorites.some((favorite) => favorite.lessonId === 'lesson-free');
+
+    expect(snapshot).toBe(false);
+    expect(
+      reconcileFavorite({
+        lessonId: 'lesson-free',
+        snapshot,
+        current: pageShows,
+        writesDuringLoad,
+      }),
+    ).toBe(true);
+  });
+
+  it('takes the snapshot when nothing was written during the load', () => {
+    // The anonymous render showed no favorite; the member's session says otherwise.
+    expect(
+      reconcileFavorite({
+        lessonId: 'lesson-free',
+        snapshot: true,
+        current: false,
+        writesDuringLoad: [],
+      }),
+    ).toBe(true);
+  });
+
+  it('only keeps the favorite of the lesson that was written', () => {
+    expect(
+      reconcileFavorite({
+        lessonId: 'lesson-free',
+        snapshot: true,
+        current: false,
+        writesDuringLoad: [{ kind: 'favorite', lessonId: 'another-lesson' }],
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps a lesson marked complete during the load and takes the rest from the snapshot', () => {
+    const markedComplete = progressEntry('lesson-free', 360, true);
+    const staleSnapshotEntry = progressEntry('lesson-free', 0, false);
+    const otherLesson = progressEntry('lesson-other', 120, false);
+
+    const progress = reconcileProgress({
+      snapshot: [staleSnapshotEntry, otherLesson],
+      current: [markedComplete],
+      writesDuringLoad: [{ kind: 'progress', lessonId: 'lesson-free' }],
+    });
+
+    expect(progress).toHaveLength(2);
+    expect(progress).toContainEqual(markedComplete);
+    expect(progress).toContainEqual(otherLesson);
+  });
+
+  it('replaces the anonymous empty progress with the member snapshot when nothing was written', () => {
+    const saved = progressEntry('lesson-free', 200, false);
+
+    expect(reconcileProgress({ snapshot: [saved], current: [], writesDuringLoad: [] })).toEqual([
+      saved,
+    ]);
   });
 });
