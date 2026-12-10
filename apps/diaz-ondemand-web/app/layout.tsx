@@ -21,8 +21,8 @@ const displayFont = Oswald({
 
 export const metadata: Metadata = {
   title: {
-    default: 'Diaz On Demand',
-    template: '%s · Diaz On Demand',
+    default: 'Diaz on Demand',
+    template: '%s · Diaz on Demand',
   },
 };
 

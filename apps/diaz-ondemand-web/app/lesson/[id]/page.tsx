@@ -31,6 +31,7 @@ import { useApiClient } from '@/lib/api-client';
 import { ApiError, requestApi } from '@/lib/api-shared';
 import { tokenLiteral } from '@/lib/design-tokens';
 import { loadLesson } from '@/lib/lesson-load';
+import { getPlaybackStatusMessage, type SaveState } from '@/lib/lesson-playback-status';
 import {
   buildCourseProgress,
   buildLessonQueue,
@@ -44,44 +45,6 @@ type PlayerHandle = {
   currentTime: number;
   duration: number;
 };
-
-type SaveState = 'idle' | 'saving' | 'saved' | 'error';
-
-function getPlaybackStatusMessage({
-  provider,
-  currentCompleted,
-  lastSavedAt,
-  saveState,
-}: {
-  provider: VideoProvider;
-  currentCompleted: boolean;
-  lastSavedAt: string | null;
-  saveState: SaveState;
-}) {
-  if (provider === VideoProvider.YOUTUBE) {
-    if (saveState === 'error') {
-      return 'Progress save failed. Mark the lesson complete again to retry.';
-    }
-
-    return currentCompleted
-      ? `Marked complete${lastSavedAt ? ` at ${lastSavedAt}` : ''}.`
-      : 'Demo video progress is not time-synced. Mark this lesson complete when you finish the walkthrough.';
-  }
-
-  if (saveState === 'saving') {
-    return 'Saving progress...';
-  }
-
-  if (saveState === 'saved') {
-    return `Progress saved ${lastSavedAt ? `at ${lastSavedAt}` : 'just now'}.`;
-  }
-
-  if (saveState === 'error') {
-    return 'Progress save failed. We will retry automatically.';
-  }
-
-  return 'Progress sync starts once playback begins.';
-}
 
 function isTrustedYouTubeEmbed(url: string) {
   try {
@@ -528,6 +491,7 @@ export default function LessonPage() {
             <div className="flex flex-wrap items-center justify-between gap-300">
               <p className="text-body-200 text-foreground-faint">
                 {getPlaybackStatusMessage({
+                  authStatus,
                   provider: video.provider,
                   currentCompleted,
                   lastSavedAt,
