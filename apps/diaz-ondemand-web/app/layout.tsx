@@ -1,4 +1,5 @@
 import './globals.css';
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Manrope, Oswald } from 'next/font/google';
 import { AuthProvider } from '@/components/auth-provider';
@@ -17,6 +18,13 @@ const displayFont = Oswald({
   variable: '--font-display',
   weight: ['400', '500', '600'],
 });
+
+export const metadata: Metadata = {
+  title: {
+    default: 'Diaz On Demand',
+    template: '%s · Diaz On Demand',
+  },
+};
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

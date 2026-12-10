@@ -12,7 +12,6 @@ import {
   getResumePositionSeconds,
   hasPlayableVideo,
   type CourseDto,
-  type FavoriteDto,
   type LessonDetailDto,
   type ProgramWithContentDto,
   type ProgressDto,
@@ -27,9 +26,11 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
 import { List } from '@/components/ui/list';
 import { Progress } from '@/components/ui/progress';
+import { useAuthToken } from '@/components/auth-provider';
 import { useApiClient } from '@/lib/api-client';
-import { ApiError } from '@/lib/api-shared';
+import { ApiError, requestApi } from '@/lib/api-shared';
 import { tokenLiteral } from '@/lib/design-tokens';
+import { loadLesson } from '@/lib/lesson-load';
 import {
   buildCourseProgress,
   buildLessonQueue,
@@ -115,6 +116,7 @@ export default function LessonPage() {
   const params = useParams<{ id: string }>();
   const lessonId = params.id;
   const apiFetch = useApiClient();
+  const { status: authStatus } = useAuthToken();
   const [lesson, setLesson] = useState<LessonDetailDto | null>(null);
   const [course, setCourse] = useState<CourseDto | null>(null);
   const [program, setProgram] = useState<ProgramWithContentDto | null>(null);
@@ -133,18 +135,24 @@ export default function LessonPage() {
   const lessonRef = useRef<LessonDetailDto | null>(null);
   const lessonIdRef = useRef<string>(lessonId);
   const apiFetchRef = useRef(apiFetch);
+  const authStatusRef = useRef(authStatus);
 
   useEffect(() => {
     lessonRef.current = lesson;
     lessonIdRef.current = lessonId;
     apiFetchRef.current = apiFetch;
-  }, [lesson, lessonId, apiFetch]);
+    authStatusRef.current = authStatus;
+  }, [lesson, lessonId, apiFetch, authStatus]);
 
   async function saveProgress() {
     const currentLesson = lessonRef.current;
     const currentLessonId = lessonIdRef.current;
 
+    // Progress belongs to a session. Without one the save is refused, or, while
+    // Clerk has not loaded, never sent, which would read "Saving progress..."
+    // for good.
     if (
+      authStatusRef.current !== 'signed-in' ||
       !playerRef.current ||
       !currentLessonId ||
       !currentLesson ||
@@ -199,39 +207,35 @@ export default function LessonPage() {
       setPlaybackError(null);
 
       try {
-        const nextLesson = await apiFetch<LessonDetailDto>(`/lessons/${lessonId}`);
-        const [nextCourse, programs, nextProgress, favorites] = await Promise.all([
-          apiFetch<CourseDto>(`/courses/${nextLesson.courseId}`),
-          apiFetch<ProgramWithContentDto[]>('/programs'),
-          apiFetch<ProgressDto[]>('/progress').catch((progressError) => {
-            if (progressError instanceof ApiError && progressError.status === 401) {
-              return [];
-            }
-            throw progressError;
-          }),
-          apiFetch<FavoriteDto[]>('/favorites').catch((favoriteError) => {
-            if (favoriteError instanceof ApiError && favoriteError.status === 401) {
-              return [];
-            }
-            throw favoriteError;
-          }),
-        ]);
+        const loaded = await loadLesson(lessonId, {
+          status: authStatus,
+          fetchWithSession: apiFetch,
+          fetchWithoutSession: requestApi,
+        });
 
-        if (!active) {
+        // null: a paid lesson while Clerk is still loading. Keep showing the
+        // loading state; this effect runs again once auth settles.
+        if (!active || !loaded) {
           return;
         }
 
+        const { lesson: nextLesson, course: nextCourse, programs, progress: nextProgress } = loaded;
         setLesson(nextLesson);
         setCourse(nextCourse);
         setProgram(findProgramForCourse(programs, nextCourse.programId));
         setProgress(nextProgress);
-        setResumeStartTime(
-          getResumePositionSeconds(
-            nextLesson,
-            nextProgress.find((entry) => entry.lessonId === nextLesson.id),
-          ),
-        );
-        setIsFavorite(favorites.some((favorite) => favorite.lessonId === nextLesson.id));
+        // A free lesson can be playing before Clerk loads and this load runs
+        // again with the member's progress. Moving the start time then would
+        // restart the player under them, so it only moves before playback.
+        if (playerLessonIdRef.current !== nextLesson.id) {
+          setResumeStartTime(
+            getResumePositionSeconds(
+              nextLesson,
+              nextProgress.find((entry) => entry.lessonId === nextLesson.id),
+            ),
+          );
+        }
+        setIsFavorite(loaded.favorites.some((favorite) => favorite.lessonId === nextLesson.id));
       } catch (requestError) {
         if (!active) {
           return;
@@ -246,7 +250,7 @@ export default function LessonPage() {
     return () => {
       active = false;
     };
-  }, [lessonId, apiFetch]);
+  }, [lessonId, apiFetch, authStatus]);
 
   useEffect(() => {
     // This effect intentionally reads from refs so the interval and unload handler
@@ -431,6 +435,9 @@ export default function LessonPage() {
           <Card padding="none">
             {video.provider === VideoProvider.MUX && (video.muxPlaybackId || video.playbackUrl) ? (
               <MuxPlayer
+                // The start time is read when the player loads, so a resume
+                // position that arrives later needs a fresh player.
+                key={resumeStartTime}
                 ref={playerRef as never}
                 accentColor={tokenLiteral['color-surface-accent']}
                 className="aspect-video w-full"

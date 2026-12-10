@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import type { MeDto } from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
 import { PageHeader } from '@/components/page-header';
@@ -6,6 +7,8 @@ import { Card, CardActions } from '@/components/ui/card';
 import { apiFetchServer } from '@/lib/api-server';
 import { ApiError } from '@/lib/api-shared';
 import { clerkEnabled, devUserId } from '@/lib/config';
+
+export const metadata: Metadata = { title: 'Checkout complete' };
 
 export const dynamic = 'force-dynamic';
 

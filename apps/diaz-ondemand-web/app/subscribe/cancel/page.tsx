@@ -1,8 +1,11 @@
+import type { Metadata } from 'next';
 import { AppShell } from '@/components/app-shell';
 import { PageHeader } from '@/components/page-header';
 import { ReleaseCheckoutReservation } from '@/components/release-checkout-reservation';
 import { ButtonLink } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
+
+export const metadata: Metadata = { title: 'Checkout canceled' };
 
 export default function SubscribeCancelPage() {
   return (
