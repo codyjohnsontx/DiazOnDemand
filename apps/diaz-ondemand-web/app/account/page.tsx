@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { CHECKOUT_BLOCKED_MESSAGE, type MeDto } from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
 import { EmptyState } from '@/components/empty-state';
@@ -9,6 +10,8 @@ import { List, ListRow } from '@/components/ui/list';
 import { apiFetchServer } from '@/lib/api-server';
 import { clerkEnabled } from '@/lib/config';
 import { premiumOffer } from '@/lib/member-access';
+
+export const metadata: Metadata = { title: 'Account' };
 
 export const dynamic = 'force-dynamic';
 

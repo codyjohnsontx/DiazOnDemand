@@ -12,7 +12,6 @@ import {
   getResumePositionSeconds,
   hasPlayableVideo,
   type CourseDto,
-  type FavoriteDto,
   type LessonDetailDto,
   type ProgramWithContentDto,
   type ProgressDto,
@@ -27,9 +26,12 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
 import { List } from '@/components/ui/list';
 import { Progress } from '@/components/ui/progress';
+import { useAuthToken } from '@/components/auth-provider';
 import { useApiClient } from '@/lib/api-client';
-import { ApiError } from '@/lib/api-shared';
+import { ApiError, requestApi } from '@/lib/api-shared';
 import { tokenLiteral } from '@/lib/design-tokens';
+import { areMemberActionsAvailable, loadLesson, type AuthStatus } from '@/lib/lesson-load';
+import { getPlaybackStatusMessage, type SaveState } from '@/lib/lesson-playback-status';
 import {
   buildCourseProgress,
   buildLessonQueue,
@@ -43,44 +45,6 @@ type PlayerHandle = {
   currentTime: number;
   duration: number;
 };
-
-type SaveState = 'idle' | 'saving' | 'saved' | 'error';
-
-function getPlaybackStatusMessage({
-  provider,
-  currentCompleted,
-  lastSavedAt,
-  saveState,
-}: {
-  provider: VideoProvider;
-  currentCompleted: boolean;
-  lastSavedAt: string | null;
-  saveState: SaveState;
-}) {
-  if (provider === VideoProvider.YOUTUBE) {
-    if (saveState === 'error') {
-      return 'Progress save failed. Mark the lesson complete again to retry.';
-    }
-
-    return currentCompleted
-      ? `Marked complete${lastSavedAt ? ` at ${lastSavedAt}` : ''}.`
-      : 'Demo video progress is not time-synced. Mark this lesson complete when you finish the walkthrough.';
-  }
-
-  if (saveState === 'saving') {
-    return 'Saving progress...';
-  }
-
-  if (saveState === 'saved') {
-    return `Progress saved ${lastSavedAt ? `at ${lastSavedAt}` : 'just now'}.`;
-  }
-
-  if (saveState === 'error') {
-    return 'Progress save failed. We will retry automatically.';
-  }
-
-  return 'Progress sync starts once playback begins.';
-}
 
 function isTrustedYouTubeEmbed(url: string) {
   try {
@@ -115,6 +79,7 @@ export default function LessonPage() {
   const params = useParams<{ id: string }>();
   const lessonId = params.id;
   const apiFetch = useApiClient();
+  const { status: authStatus } = useAuthToken();
   const [lesson, setLesson] = useState<LessonDetailDto | null>(null);
   const [course, setCourse] = useState<CourseDto | null>(null);
   const [program, setProgram] = useState<ProgramWithContentDto | null>(null);
@@ -128,23 +93,34 @@ export default function LessonPage() {
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [loadedAuthStatus, setLoadedAuthStatus] = useState<AuthStatus | null>(null);
+  const memberActionsAvailable = areMemberActionsAvailable(authStatus, loadedAuthStatus);
   const playerRef = useRef<PlayerHandle | null>(null);
   const playerLessonIdRef = useRef<string | null>(null);
   const lessonRef = useRef<LessonDetailDto | null>(null);
   const lessonIdRef = useRef<string>(lessonId);
   const apiFetchRef = useRef(apiFetch);
+  const authStatusRef = useRef(authStatus);
+  const memberActionsAvailableRef = useRef(memberActionsAvailable);
 
   useEffect(() => {
     lessonRef.current = lesson;
     lessonIdRef.current = lessonId;
     apiFetchRef.current = apiFetch;
-  }, [lesson, lessonId, apiFetch]);
+    authStatusRef.current = authStatus;
+    memberActionsAvailableRef.current = memberActionsAvailable;
+  }, [lesson, lessonId, apiFetch, authStatus, memberActionsAvailable]);
 
   async function saveProgress() {
     const currentLesson = lessonRef.current;
     const currentLessonId = lessonIdRef.current;
 
+    // Progress belongs to a session. Without one the save is refused, or, while
+    // Clerk has not loaded, never sent, which would read "Saving progress..."
+    // for good.
     if (
+      authStatusRef.current !== 'signed-in' ||
+      !memberActionsAvailableRef.current ||
       !playerRef.current ||
       !currentLessonId ||
       !currentLesson ||
@@ -199,39 +175,36 @@ export default function LessonPage() {
       setPlaybackError(null);
 
       try {
-        const nextLesson = await apiFetch<LessonDetailDto>(`/lessons/${lessonId}`);
-        const [nextCourse, programs, nextProgress, favorites] = await Promise.all([
-          apiFetch<CourseDto>(`/courses/${nextLesson.courseId}`),
-          apiFetch<ProgramWithContentDto[]>('/programs'),
-          apiFetch<ProgressDto[]>('/progress').catch((progressError) => {
-            if (progressError instanceof ApiError && progressError.status === 401) {
-              return [];
-            }
-            throw progressError;
-          }),
-          apiFetch<FavoriteDto[]>('/favorites').catch((favoriteError) => {
-            if (favoriteError instanceof ApiError && favoriteError.status === 401) {
-              return [];
-            }
-            throw favoriteError;
-          }),
-        ]);
+        const loaded = await loadLesson(lessonId, {
+          status: authStatus,
+          fetchWithSession: apiFetch,
+          fetchWithoutSession: requestApi,
+        });
 
-        if (!active) {
+        // null: a paid lesson while Clerk is still loading. Keep showing the
+        // loading state; this effect runs again once auth settles.
+        if (!active || !loaded) {
           return;
         }
 
+        const { lesson: nextLesson, course: nextCourse, programs, progress: nextProgress } = loaded;
         setLesson(nextLesson);
         setCourse(nextCourse);
         setProgram(findProgramForCourse(programs, nextCourse.programId));
         setProgress(nextProgress);
-        setResumeStartTime(
-          getResumePositionSeconds(
-            nextLesson,
-            nextProgress.find((entry) => entry.lessonId === nextLesson.id),
-          ),
-        );
-        setIsFavorite(favorites.some((favorite) => favorite.lessonId === nextLesson.id));
+        // A free lesson can be playing before Clerk loads and this load runs
+        // again with the member's progress. Moving the start time then would
+        // restart the player under them, so it only moves before playback.
+        if (playerLessonIdRef.current !== nextLesson.id) {
+          setResumeStartTime(
+            getResumePositionSeconds(
+              nextLesson,
+              nextProgress.find((entry) => entry.lessonId === nextLesson.id),
+            ),
+          );
+        }
+        setIsFavorite(loaded.favorites.some((favorite) => favorite.lessonId === nextLesson.id));
+        setLoadedAuthStatus(authStatus);
       } catch (requestError) {
         if (!active) {
           return;
@@ -246,7 +219,7 @@ export default function LessonPage() {
     return () => {
       active = false;
     };
-  }, [lessonId, apiFetch]);
+  }, [lessonId, apiFetch, authStatus]);
 
   useEffect(() => {
     // This effect intentionally reads from refs so the interval and unload handler
@@ -431,6 +404,9 @@ export default function LessonPage() {
           <Card padding="none">
             {video.provider === VideoProvider.MUX && (video.muxPlaybackId || video.playbackUrl) ? (
               <MuxPlayer
+                // The start time is read when the player loads, so a resume
+                // position that arrives later needs a fresh player.
+                key={resumeStartTime}
                 ref={playerRef as never}
                 accentColor={tokenLiteral['color-surface-accent']}
                 className="aspect-video w-full"
@@ -521,6 +497,7 @@ export default function LessonPage() {
             <div className="flex flex-wrap items-center justify-between gap-300">
               <p className="text-body-200 text-foreground-faint">
                 {getPlaybackStatusMessage({
+                  authStatus,
                   provider: video.provider,
                   currentCompleted,
                   lastSavedAt,
@@ -529,12 +506,17 @@ export default function LessonPage() {
               </p>
               <CardActions>
                 {video.provider === VideoProvider.YOUTUBE ? (
-                  <Button onClick={() => void markLessonComplete()} variant="primary">
+                  <Button
+                    disabled={!memberActionsAvailable}
+                    onClick={() => void markLessonComplete()}
+                    variant="primary"
+                  >
                     {currentCompleted ? 'Completed' : 'Mark lesson complete'}
                   </Button>
                 ) : null}
                 <Button
                   aria-pressed={isFavorite}
+                  disabled={!memberActionsAvailable}
                   onClick={() => void toggleFavorite()}
                   variant="secondary"
                 >

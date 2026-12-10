@@ -1,9 +1,25 @@
 import type { CourseDto, ProgramWithContentDto } from '@diaz/shared';
+import type { Metadata } from 'next';
 import { AppShell } from '@/components/app-shell';
 import { CourseDetailView } from '@/components/course-detail-view';
 import { EmptyState } from '@/components/empty-state';
 import { apiFetchServer } from '@/lib/api-server';
 import { findProgramForCourse } from '@/lib/student-ui';
+
+// Next memoizes this request with the identical one the page makes below.
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  try {
+    const course = await apiFetchServer<CourseDto>(`/courses/${id}`);
+    return { title: course.title };
+  } catch {
+    return { title: 'Course' };
+  }
+}
 
 export default async function CoursePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

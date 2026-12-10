@@ -1,8 +1,11 @@
+import type { Metadata } from 'next';
 import type { ProgramWithContentDto } from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
 import { EmptyState } from '@/components/empty-state';
 import { LibraryView } from '@/components/library-view';
 import { apiFetchServer } from '@/lib/api-server';
+
+export const metadata: Metadata = { title: 'Library' };
 
 export default async function LibraryPage() {
   try {
