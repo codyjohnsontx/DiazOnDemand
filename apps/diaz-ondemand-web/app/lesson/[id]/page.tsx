@@ -30,12 +30,7 @@ import { useAuthToken } from '@/components/auth-provider';
 import { useApiClient } from '@/lib/api-client';
 import { ApiError, requestApi } from '@/lib/api-shared';
 import { tokenLiteral } from '@/lib/design-tokens';
-import {
-  loadLesson,
-  reconcileFavorite,
-  reconcileProgress,
-  type MemberWrite,
-} from '@/lib/lesson-load';
+import { areMemberActionsAvailable, loadLesson } from '@/lib/lesson-load';
 import { getPlaybackStatusMessage, type SaveState } from '@/lib/lesson-playback-status';
 import {
   buildCourseProgress,
@@ -104,9 +99,6 @@ export default function LessonPage() {
   const lessonIdRef = useRef<string>(lessonId);
   const apiFetchRef = useRef(apiFetch);
   const authStatusRef = useRef(authStatus);
-  // The favorite and progress writes completed while the current load is in
-  // flight, so its snapshot cannot revert them. null when no load is running.
-  const loadWritesRef = useRef<MemberWrite[] | null>(null);
 
   useEffect(() => {
     lessonRef.current = lesson;
@@ -148,7 +140,6 @@ export default function LessonPage() {
           completed: complete,
         }),
       });
-      loadWritesRef.current?.push({ kind: 'progress', lessonId: currentLessonId });
       setSaveState('saved');
       setLastSavedAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
       setProgress((currentProgress) => {
@@ -174,9 +165,6 @@ export default function LessonPage() {
   useEffect(() => {
     let active = true;
 
-    const writesDuringLoad: MemberWrite[] = [];
-    loadWritesRef.current = writesDuringLoad;
-
     async function load() {
       setError(null);
       setPlaybackError(null);
@@ -198,9 +186,7 @@ export default function LessonPage() {
         setLesson(nextLesson);
         setCourse(nextCourse);
         setProgram(findProgramForCourse(programs, nextCourse.programId));
-        setProgress((currentProgress) =>
-          reconcileProgress({ snapshot: nextProgress, current: currentProgress, writesDuringLoad }),
-        );
+        setProgress(nextProgress);
         // A free lesson can be playing before Clerk loads and this load runs
         // again with the member's progress. Moving the start time then would
         // restart the player under them, so it only moves before playback.
@@ -212,24 +198,13 @@ export default function LessonPage() {
             ),
           );
         }
-        setIsFavorite((currentFavorite) =>
-          reconcileFavorite({
-            lessonId: nextLesson.id,
-            snapshot: loaded.favorites.some((favorite) => favorite.lessonId === nextLesson.id),
-            current: currentFavorite,
-            writesDuringLoad,
-          }),
-        );
+        setIsFavorite(loaded.favorites.some((favorite) => favorite.lessonId === nextLesson.id));
       } catch (requestError) {
         if (!active) {
           return;
         }
 
         setError(requestError instanceof Error ? requestError : new Error('Unknown lesson error.'));
-      } finally {
-        if (loadWritesRef.current === writesDuringLoad) {
-          loadWritesRef.current = null;
-        }
       }
     }
 
@@ -268,13 +243,11 @@ export default function LessonPage() {
 
     if (isFavorite) {
       await apiFetch(`/favorites/${lesson.id}`, { method: 'DELETE' });
-      loadWritesRef.current?.push({ kind: 'favorite', lessonId: lesson.id });
       setIsFavorite(false);
       return;
     }
 
     await apiFetch(`/favorites/${lesson.id}`, { method: 'POST' });
-    loadWritesRef.current?.push({ kind: 'favorite', lessonId: lesson.id });
     setIsFavorite(true);
   };
 
@@ -301,7 +274,6 @@ export default function LessonPage() {
         }),
       });
 
-      loadWritesRef.current?.push({ kind: 'progress', lessonId: lesson.id });
       setSaveState('saved');
       setLastSavedAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
       setProgress((currentProgress) => {
@@ -378,6 +350,7 @@ export default function LessonPage() {
   const curriculumLabel = formatCurriculumLabel(lesson);
   const durationLabel = hasPlayableVideo(lesson) ? formatDuration(lesson.durationSeconds) : null;
   const currentCompleted = Boolean(currentProgress?.completed);
+  const memberActionsAvailable = areMemberActionsAvailable(authStatus);
   const trustedYoutubeEmbedUrl =
     video.provider === VideoProvider.YOUTUBE &&
     video.embedUrl &&
@@ -528,12 +501,17 @@ export default function LessonPage() {
               </p>
               <CardActions>
                 {video.provider === VideoProvider.YOUTUBE ? (
-                  <Button onClick={() => void markLessonComplete()} variant="primary">
+                  <Button
+                    disabled={!memberActionsAvailable}
+                    onClick={() => void markLessonComplete()}
+                    variant="primary"
+                  >
                     {currentCompleted ? 'Completed' : 'Mark lesson complete'}
                   </Button>
                 ) : null}
                 <Button
                   aria-pressed={isFavorite}
+                  disabled={!memberActionsAvailable}
                   onClick={() => void toggleFavorite()}
                   variant="secondary"
                 >

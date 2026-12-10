@@ -90,48 +90,9 @@ export async function loadLesson(
   return { lesson, course, programs, progress: [], favorites: [] };
 }
 
-// A favorite or progress write the member completed while a load was in
-// flight. The load's snapshot may have been read before the write landed.
-export type MemberWrite = { kind: 'favorite' | 'progress'; lessonId: string };
-
-// A free lesson is interactive before Clerk loads, so a member can save a
-// favorite or mark it complete while the session load is still running. That
-// load's snapshot can predate the write, and applying it as-is would revert the
-// button or progress the member just changed. So whatever was written during
-// the load keeps its current value, and everything else takes the snapshot.
-
-export function reconcileFavorite({
-  lessonId,
-  snapshot,
-  current,
-  writesDuringLoad,
-}: {
-  lessonId: string;
-  snapshot: boolean;
-  current: boolean;
-  writesDuringLoad: MemberWrite[];
-}): boolean {
-  const written = writesDuringLoad.some(
-    (write) => write.kind === 'favorite' && write.lessonId === lessonId,
-  );
-  return written ? current : snapshot;
-}
-
-export function reconcileProgress({
-  snapshot,
-  current,
-  writesDuringLoad,
-}: {
-  snapshot: ProgressDto[];
-  current: ProgressDto[];
-  writesDuringLoad: MemberWrite[];
-}): ProgressDto[] {
-  const written = new Set(
-    writesDuringLoad.filter((write) => write.kind === 'progress').map((write) => write.lessonId),
-  );
-
-  return [
-    ...current.filter((entry) => written.has(entry.lessonId)),
-    ...snapshot.filter((entry) => !written.has(entry.lessonId)),
-  ];
+// Saving a favorite or marking a lesson complete needs a session. While Clerk
+// has not loaded, the request would wait on it and land during the reload that
+// follows, so both actions stay unavailable until auth has settled.
+export function areMemberActionsAvailable(status: AuthStatus): boolean {
+  return status !== 'loading';
 }
