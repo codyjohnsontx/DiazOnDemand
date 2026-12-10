@@ -147,11 +147,18 @@ describe('loadLesson once the member is signed in', () => {
 
 describe('areMemberActionsAvailable', () => {
   it('keeps saving a favorite and marking complete unavailable while Clerk has not loaded', () => {
-    expect(areMemberActionsAvailable('loading')).toBe(false);
+    expect(areMemberActionsAvailable('loading', null)).toBe(false);
+    expect(areMemberActionsAvailable('loading', 'loading')).toBe(false);
   });
 
-  it('makes them available once auth has settled', () => {
-    expect(areMemberActionsAvailable('signed-in')).toBe(true);
-    expect(areMemberActionsAvailable('signed-out')).toBe(true);
+  it('keeps them unavailable once auth has settled until the reload for it has been applied', () => {
+    expect(areMemberActionsAvailable('signed-in', 'loading')).toBe(false);
+    expect(areMemberActionsAvailable('signed-in', null)).toBe(false);
+    expect(areMemberActionsAvailable('signed-out', 'signed-in')).toBe(false);
+  });
+
+  it('makes them available once the snapshot on screen was loaded for the settled status', () => {
+    expect(areMemberActionsAvailable('signed-in', 'signed-in')).toBe(true);
+    expect(areMemberActionsAvailable('signed-out', 'signed-out')).toBe(true);
   });
 });

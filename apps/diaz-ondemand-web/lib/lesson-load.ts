@@ -90,9 +90,14 @@ export async function loadLesson(
   return { lesson, course, programs, progress: [], favorites: [] };
 }
 
-// Saving a favorite or marking a lesson complete needs a session. While Clerk
-// has not loaded, the request would wait on it and land during the reload that
-// follows, so both actions stay unavailable until auth has settled.
-export function areMemberActionsAvailable(status: AuthStatus): boolean {
-  return status !== 'loading';
+// Saving a favorite or marking a lesson complete needs a session, and the page
+// must show what that session holds. While Clerk has not loaded, the request
+// would wait on it; once it settles, the reload for the new status is still in
+// flight and applying its snapshot would revert the write. So both actions stay
+// unavailable until auth has settled and the snapshot on screen was loaded for it.
+export function areMemberActionsAvailable(
+  status: AuthStatus,
+  loadedFor: AuthStatus | null,
+): boolean {
+  return status !== 'loading' && loadedFor === status;
 }

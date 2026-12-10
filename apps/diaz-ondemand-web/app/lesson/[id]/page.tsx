@@ -30,7 +30,7 @@ import { useAuthToken } from '@/components/auth-provider';
 import { useApiClient } from '@/lib/api-client';
 import { ApiError, requestApi } from '@/lib/api-shared';
 import { tokenLiteral } from '@/lib/design-tokens';
-import { areMemberActionsAvailable, loadLesson } from '@/lib/lesson-load';
+import { areMemberActionsAvailable, loadLesson, type AuthStatus } from '@/lib/lesson-load';
 import { getPlaybackStatusMessage, type SaveState } from '@/lib/lesson-playback-status';
 import {
   buildCourseProgress,
@@ -93,19 +93,23 @@ export default function LessonPage() {
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [loadedAuthStatus, setLoadedAuthStatus] = useState<AuthStatus | null>(null);
+  const memberActionsAvailable = areMemberActionsAvailable(authStatus, loadedAuthStatus);
   const playerRef = useRef<PlayerHandle | null>(null);
   const playerLessonIdRef = useRef<string | null>(null);
   const lessonRef = useRef<LessonDetailDto | null>(null);
   const lessonIdRef = useRef<string>(lessonId);
   const apiFetchRef = useRef(apiFetch);
   const authStatusRef = useRef(authStatus);
+  const memberActionsAvailableRef = useRef(memberActionsAvailable);
 
   useEffect(() => {
     lessonRef.current = lesson;
     lessonIdRef.current = lessonId;
     apiFetchRef.current = apiFetch;
     authStatusRef.current = authStatus;
-  }, [lesson, lessonId, apiFetch, authStatus]);
+    memberActionsAvailableRef.current = memberActionsAvailable;
+  }, [lesson, lessonId, apiFetch, authStatus, memberActionsAvailable]);
 
   async function saveProgress() {
     const currentLesson = lessonRef.current;
@@ -116,6 +120,7 @@ export default function LessonPage() {
     // for good.
     if (
       authStatusRef.current !== 'signed-in' ||
+      !memberActionsAvailableRef.current ||
       !playerRef.current ||
       !currentLessonId ||
       !currentLesson ||
@@ -199,6 +204,7 @@ export default function LessonPage() {
           );
         }
         setIsFavorite(loaded.favorites.some((favorite) => favorite.lessonId === nextLesson.id));
+        setLoadedAuthStatus(authStatus);
       } catch (requestError) {
         if (!active) {
           return;
@@ -350,7 +356,6 @@ export default function LessonPage() {
   const curriculumLabel = formatCurriculumLabel(lesson);
   const durationLabel = hasPlayableVideo(lesson) ? formatDuration(lesson.durationSeconds) : null;
   const currentCompleted = Boolean(currentProgress?.completed);
-  const memberActionsAvailable = areMemberActionsAvailable(authStatus);
   const trustedYoutubeEmbedUrl =
     video.provider === VideoProvider.YOUTUBE &&
     video.embedUrl &&
