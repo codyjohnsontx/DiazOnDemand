@@ -4,7 +4,7 @@ The video-on-demand product of Diaz Martial Arts: members browse a library of BJ
 Haganah lessons, watch the free lessons without an account, and go Premium to unlock the premium ones.
 Lessons play on the web and in the mobile app. Staff upload and publish lessons from an admin portal.
 
-**Live web app:** https://diaz-on-demand-diaz-ondemand-web.vercel.app
+**Live web app:** https://ondemand.diazmartialarts.com
 
 | App                      | Stack                                                                                                                 |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
