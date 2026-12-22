@@ -1151,7 +1151,7 @@ while everything else, `/subscribe` included, stays permitted, and that the Cler
 
 The API runs as its own Vercel project, `diaz-on-demand-api`. GitHub's deployment record for
 this repository shows production deployments of it from 2026-09-01. "What is proven, and what
-is not" at the end of this section lists what was measured locally before that.
+is not" at the end of this section lists what was measured locally.
 
 **Decision, 2026-09-01 (project owner): two Vercel projects.** The API is its own project rooted
 at `apps/api`, alongside the existing web project. Folding the API into the web project so it
