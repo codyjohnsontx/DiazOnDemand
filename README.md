@@ -1099,8 +1099,8 @@ while everything else, `/subscribe` included, stays permitted, and that the Cler
   on the API host before deploying.
 
   Assume all three are new refusals there. Two of them are unconditional on any deployment;
-  `STRIPE_WEBHOOK_SECRET` is required only where `STRIPE_SECRET_KEY` is set, which on this
-  product it is, because Stripe billing is live. Assume the worse case because this
+  `STRIPE_WEBHOOK_SECRET` is required only where `STRIPE_SECRET_KEY` is set, which step 3 of
+  the runbook below does, because Stripe billing is built in. Assume the worse case because this
   repository holds two records that contradict each other and cannot settle which one
   describes the live service. This repository used to record the API as started by
   `pnpm start`, which sets `NODE_ENV=production` itself; on that reading two of the three
@@ -1149,9 +1149,9 @@ while everything else, `/subscribe` included, stays permitted, and that the Cler
 
 ### API Deploy Runbook (Vercel serverless)
 
-No Vercel project for the API is recorded in this runbook. Nothing below has run
-against a real Vercel project - see "What is proven, and what is not" at the end of this
-section before trusting any of it.
+The API runs as its own Vercel project, `diaz-on-demand-api`. GitHub's deployment record for
+this repository shows production deployments of it from 2026-09-01. "What is proven, and what
+is not" at the end of this section lists what was measured locally before that.
 
 **Decision, 2026-09-01 (project owner): two Vercel projects.** The API is its own project rooted
 at `apps/api`, alongside the existing web project. Folding the API into the web project so it
@@ -1353,7 +1353,7 @@ pre-deploy checklist above for why each exists.
 | `STRIPE_WEBHOOK_SECRET`                         | Required whenever `STRIPE_SECRET_KEY` is set, which it is.               |
 | `CLERK_SECRET_KEY`, `CLERK_JWT_ISSUER`          | Required whenever `DEV_BYPASS_AUTH` is false.                            |
 | `CLERK_AUTHORIZED_PARTIES`                      | Required whenever `DEV_BYPASS_AUTH` is false. See below.                 |
-| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID_MONTHLY`  | Billing is live, so both.                                                |
+| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID_MONTHLY`  | Billing is built in, so both.                                            |
 | `CORS_ORIGIN`                                   | See step 4.                                                              |
 | `WEB_APP_URL`                                   | Where Stripe checkout returns the member to.                             |
 | `VOD_COMING_SOON`                               | `true` on production until launch.                                       |
@@ -1508,7 +1508,6 @@ unset throughout and a non-loopback `DATABASE_URL` so every deployment check was
 
 **Not proven, because it needs the Vercel account:**
 
-- That a real deployment builds, boots and serves at all. Nothing here has run on Vercel.
 - Whether Vercel's production launcher skips its request helpers the way its dev server does.
   The `restoreReadableBody` middleware exists so the answer does not matter, and both answers
   were tested locally - but which one is live is unverified.
