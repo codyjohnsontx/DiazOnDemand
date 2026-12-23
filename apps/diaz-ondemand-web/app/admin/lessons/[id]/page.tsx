@@ -249,10 +249,11 @@ export default function AdminLessonDetailPage() {
   }, [lesson, program]);
 
   /**
-   * A row the Mux webhooks changed while this page was open, handed over by the
-   * upload control's polling. The catalogue copy is updated in place so every
-   * badge reads the new row, and the form adopts what the webhook changed, for
-   * the reason `lessonEditorFieldsAfterRowChange` gives: until it does, a Save
+   * A row newer than the held one: changed by the Mux webhooks while this page
+   * was open and handed over by the upload control's polling or the read before a
+   * save, or answered by this page's own save or publish. The catalogue copy is
+   * updated in place so every badge reads the new row, and the form adopts what
+   * changed, for the reason `lessonEditorFieldsAfterRowChange` gives: until it does, a Save
    * would PATCH the asset id the webhook just bound straight back off the row,
    * and put a typed-in planned length back over the duration Mux measured.
    */
@@ -352,7 +353,7 @@ export default function AdminLessonDetailPage() {
           : 'Lesson saved.',
       );
       // Adopt the row the API answered, before `load()` is even started. The
-      // effect below repopulates this form from `/admin/programs`, and until that
+      // reload reconciles this form with `/admin/programs`, and until that
       // round trip lands the form still holds the playback ID this save just
       // retired - so the reload is far too late to be the only thing that
       // reconciles them. The rule lives in `@diaz/shared` so it can be tested;

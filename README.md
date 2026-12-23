@@ -403,7 +403,7 @@ still checked at the end: an upload created signed-only for a premium lesson tha
 while encoding is refused with the same remedy as a pasted asset id.
 
 The webhooks also write the row behind an open editor, so the editor adopts only what the
-webhook changed from every polled row (`lessonEditorFieldsAfterRowChange`), the measured
+webhook changed from every polled or reloaded row (`lessonEditorFieldsAfterRowChange`), the measured
 `durationSeconds` included, and re-reads the row the same way right before every Save - a Save
 that resent the form would otherwise blank the asset id the webhook just bound, or put a
 typed-in planned length back over the real one, and an unchanged stored value is never adopted
@@ -808,7 +808,8 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   the not-yet-filmed state, because `lesson_video_provider_consistency_chk` refuses a Mux row
   holding neither identifier. The PATCH response carries
   `muxPlaybackIdClearedForPaidAccess`, and the lesson editor warns beside the access level before
-  the save and reports what the API answered after it. Every playback id a lesson stops holding
+  the save and reports what the API answered after it, a report that stays on the page when the
+  reload after the save fails. Every playback id a lesson stops holding
   while it is `FREE` is kept in `retiredMuxPlaybackIds`, and a save that would leave the lesson
   `PAID` and carrying one of them answers 400 with a message the editor shows. Set the lesson back
   to `FREE` and the id is accepted again; a `video.asset.ready` accepted for a `PAID` lesson also

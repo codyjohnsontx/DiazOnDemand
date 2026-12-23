@@ -360,9 +360,9 @@ export function lessonEditorFieldsAfterSave<Access extends string, Provider exte
 
 /**
  * The form fields to adopt when a row changed behind the editor - the Mux
- * webhooks writing during an upload, handed over by polling - as opposed to a
- * save the operator asked for. A save answers every field it was sent, so
- * `lessonEditorFieldsAfterSave` takes them all; a webhook writes a few columns
+ * webhooks writing during an upload, handed over by polling or by a reload of the
+ * catalogue - as opposed to a save the operator asked for. A save answers every
+ * field it was sent, so `lessonEditorFieldsAfterSave` takes them all; a webhook writes a few columns
  * and leaves the rest as they were, and adopting an unchanged stored value from
  * such a row is nothing but a revert of whatever the operator has typed and not
  * yet saved. The upload request itself, `video.upload.asset_created` and the
