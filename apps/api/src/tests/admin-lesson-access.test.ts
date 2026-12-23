@@ -14,9 +14,11 @@
  * needs a real database, because what the clear must not do is leave a row
  * `lesson_video_provider_consistency_chk` refuses, and no mocked Prisma can say.
  */
+import { BadRequestException } from '@nestjs/common';
 import { AccessLevel, VideoProvider } from '@diaz/db';
 import { lessonEditorFieldsAfterSave } from '@diaz/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { AdminController } from '../admin/admin.controller.js';
 import { AdminService, planPaidAccessTransition } from '../admin/admin.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
@@ -30,6 +32,7 @@ type LessonRow = {
   muxAssetId: string | null;
   muxPlaybackId: string | null;
   youtubeVideoId: string | null;
+  retiredMuxPlaybackIds: string[];
 };
 
 function freeMuxLesson(overrides: Partial<LessonRow> = {}): LessonRow {
@@ -39,6 +42,7 @@ function freeMuxLesson(overrides: Partial<LessonRow> = {}): LessonRow {
     muxAssetId: 'asset-free',
     muxPlaybackId: PUBLIC_PLAYBACK_ID,
     youtubeVideoId: null,
+    retiredMuxPlaybackIds: [],
     ...overrides,
   };
 }
@@ -139,6 +143,7 @@ describe('the FREE -> PAID transition', () => {
         videoProvider: VideoProvider.YOUTUBE,
         muxAssetId: null,
         muxPlaybackId: null,
+        retiredMuxPlaybackIds: [],
       },
       { accessLevel: 'PAID', videoProvider: VideoProvider.YOUTUBE, youtubeVideoId: 'dQw4w9WgXcQ' },
     );
@@ -245,20 +250,11 @@ describe('AdminService.updateLesson', () => {
 /**
  * The clear survives a second click on Save.
  *
- * Found by an independent review of this change and reproduced here before it
- * was fixed. The editor's Save button carried no disabled state and `onSave` no
- * in-flight guard, and the form was only repopulated when `load()` returned from
- * `/admin/programs` - so between the PATCH answering and that reload landing, the
- * form still held the playback id the save had just retired. A second click
- * re-sent it, the API saw PAID -> PAID, correctly declined to clear, and wrote
- * the public identifier back onto the paid lesson under a plain "Lesson saved.".
- *
- * The API is right at every step, which is why the guard is not here: nothing on
- * the row distinguishes an operator legitimately pasting a rotated id from a
- * stale form resending a retired one. The fix is for the editor to believe the
- * answer it was given, and `lessonEditorFieldsAfterSave` is that rule. The web
- * app has no test runner, so this is where the two halves can be driven
- * together.
+ * Between the PATCH answering and the editor reloading, the form can still hold
+ * the playback id the save just retired. The API refuses that id on its own;
+ * `lessonEditorFieldsAfterSave` is what keeps the editor from sending it, so the
+ * operator is not told a save failed over an id they never typed. The web app
+ * has no tests of its pages, so this is where the two halves are driven together.
  */
 describe('a second save before the editor reloads', () => {
   /** `prisma.lesson.update` semantics: an undefined field leaves the column alone. */
@@ -275,16 +271,13 @@ describe('a second save before the editor reloads', () => {
     return { row: applyUpdate(row, plan.data as Record<string, unknown>) };
   }
 
-  it('put the retired playback id back when the form was not reconciled', () => {
+  it('refuses the retired playback id when the form was not reconciled', () => {
     const first = save(freeMuxLesson(), editorSave());
     expect(first.row.muxPlaybackId).toBeNull();
 
     // The form as it stood before the API answered - unchanged, because nothing
     // had reconciled it.
-    const second = save(first.row, editorSave());
-
-    expect(second.row.muxPlaybackId).toBe(PUBLIC_PLAYBACK_ID);
-    expect(second.row.accessLevel).toBe(AccessLevel.PAID);
+    expect(() => save(first.row, editorSave())).toThrow(/video link was retired/);
   });
 
   it('sends no retired playback id once the form adopts the saved row', () => {
@@ -305,5 +298,156 @@ describe('a second save before the editor reloads', () => {
 
     expect(second.row.muxPlaybackId).toBeNull();
     expect(second.row.accessLevel).toBe(AccessLevel.PAID);
+  });
+});
+
+/**
+ * Sequences of PATCH bodies through the real controller, request schema and
+ * service, against one stored row, so nothing the lesson editor guards is in the
+ * way. `mux-ingestion.db.test.ts` drives the same rules against Postgres.
+ */
+describe('PATCH /admin/lessons/:id, one save after another', () => {
+  function lessonApi(initial: Partial<LessonRow> = {}) {
+    const row: Record<string, unknown> = { id: 'lesson-1', tags: [], ...freeMuxLesson(initial) };
+    const read = async () => ({ ...row });
+    const prisma = {
+      client: {
+        lesson: {
+          findUnique: read,
+          findUniqueOrThrow: read,
+          // Prisma reads an undefined field as "leave this column alone".
+          update: async ({ data }: { data: Record<string, unknown> }) => {
+            for (const [key, value] of Object.entries(data)) {
+              if (value !== undefined) row[key] = value;
+            }
+            return { ...row };
+          },
+        },
+      },
+    } as unknown as PrismaService;
+    const controller = new AdminController(new AdminService(prisma), null as never);
+
+    return { row, patch: (body: object) => controller.updateLesson('lesson-1', body) };
+  }
+
+  /** The refusal exactly as the lesson editor receives it. */
+  async function refusal(save: Promise<unknown>) {
+    const error = await save.then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(BadRequestException);
+    return (error as BadRequestException).message;
+  }
+
+  const RETIRED =
+    "This lesson's old video link was retired because it was in use while the lesson was free, " +
+    'and it cannot be restored while the lesson is premium. Upload the video again to get a new ' +
+    'link, or change Access level back to Free lesson to use the old one.';
+  const NO_IDENTIFIER =
+    'A lesson that uses Mux as its video source needs a Mux playback ID or a Mux asset ID, and ' +
+    'this save would leave it with neither. Enter one of them, or change Video source to No ' +
+    'video source.';
+
+  it('refuses to put the retired link back on the paid lesson, and says why', async () => {
+    const { row, patch } = lessonApi();
+    await patch({ accessLevel: 'PAID', muxPlaybackId: PUBLIC_PLAYBACK_ID });
+    const afterFlip = { ...row };
+
+    expect(await refusal(patch(editorSave()))).toBe(RETIRED);
+    // With no access level in the body the stored one decides.
+    expect(await refusal(patch({ muxPlaybackId: PUBLIC_PLAYBACK_ID }))).toBe(RETIRED);
+    expect(await refusal(patch({ muxPlaybackId: ` ${PUBLIC_PLAYBACK_ID} ` }))).toBe(RETIRED);
+    expect(row).toEqual(afterFlip);
+  });
+
+  it('gives the link back once the lesson is free, and retires it again when it is paid', async () => {
+    const { row, patch } = lessonApi();
+    await patch({ accessLevel: 'PAID' });
+
+    await patch({ accessLevel: 'FREE', muxPlaybackId: PUBLIC_PLAYBACK_ID });
+    expect(row).toMatchObject({ accessLevel: 'FREE', muxPlaybackId: PUBLIC_PLAYBACK_ID });
+
+    const saved = await patch(editorSave());
+    expect(saved.muxPlaybackIdClearedForPaidAccess).toBe(true);
+    expect(row).toMatchObject({ accessLevel: 'PAID', muxPlaybackId: null });
+    expect(await refusal(patch({ muxPlaybackId: PUBLIC_PLAYBACK_ID }))).toBe(RETIRED);
+  });
+
+  it('refuses a flip to paid that brings a retired link with it', async () => {
+    const { row, patch } = lessonApi();
+    await patch({ accessLevel: 'PAID' });
+    await patch({ accessLevel: 'FREE' });
+
+    expect(await refusal(patch(editorSave()))).toBe(RETIRED);
+    expect(row.accessLevel).toBe('FREE');
+  });
+
+  it('refuses a flip to paid that sends a padded copy of the link it retires', async () => {
+    const { row, patch } = lessonApi();
+
+    expect(await refusal(patch(editorSave({ muxPlaybackId: `${PUBLIC_PLAYBACK_ID} ` })))).toBe(
+      RETIRED,
+    );
+    expect(row.accessLevel).toBe('FREE');
+  });
+
+  it('retires a link replaced by the save that made the lesson paid', async () => {
+    const { row, patch } = lessonApi();
+    await patch({ accessLevel: 'PAID', muxPlaybackId: SIGNED_PLAYBACK_ID });
+
+    expect(await refusal(patch({ muxPlaybackId: PUBLIC_PLAYBACK_ID }))).toBe(RETIRED);
+    expect(row.muxPlaybackId).toBe(SIGNED_PLAYBACK_ID);
+  });
+
+  it.each([null, 'secondFreePlaybackId000000000001'])(
+    'retires a link the lesson lost while it was still free (replaced by %s)',
+    async (replacement) => {
+      const { patch } = lessonApi();
+      await patch({ muxPlaybackId: replacement });
+      await patch({ accessLevel: 'PAID' });
+
+      expect(await refusal(patch({ muxPlaybackId: PUBLIC_PLAYBACK_ID }))).toBe(RETIRED);
+    },
+  );
+
+  it('remembers every retired link, not only the last one', async () => {
+    const { patch } = lessonApi();
+    await patch({ accessLevel: 'PAID' });
+    await patch({ accessLevel: 'FREE', muxPlaybackId: 'secondFreePlaybackId000000000001' });
+    await patch({ accessLevel: 'PAID' });
+
+    for (const muxPlaybackId of [PUBLIC_PLAYBACK_ID, 'secondFreePlaybackId000000000001']) {
+      expect(await refusal(patch({ muxPlaybackId }))).toBe(RETIRED);
+    }
+  });
+
+  it('accepts a new link on the paid lesson, and an old paid-only link again', async () => {
+    const { row, patch } = lessonApi();
+    await patch({ accessLevel: 'PAID' });
+    await patch({ muxPlaybackId: SIGNED_PLAYBACK_ID });
+    await patch({ muxPlaybackId: 'secondSignedPlaybackId0000000001' });
+    await patch({ muxPlaybackId: SIGNED_PLAYBACK_ID });
+
+    expect(row.muxPlaybackId).toBe(SIGNED_PLAYBACK_ID);
+  });
+
+  it('refuses a save that leaves a Mux lesson with neither identifier, and says what to do', async () => {
+    const { row, patch } = lessonApi({ muxAssetId: null });
+    const before = { ...row };
+
+    expect(await refusal(patch({ accessLevel: 'PAID', muxPlaybackId: null }))).toBe(NO_IDENTIFIER);
+    // Blank is stored as null, so it is the same save.
+    expect(await refusal(patch({ accessLevel: 'PAID', muxPlaybackId: '' }))).toBe(NO_IDENTIFIER);
+    expect(await refusal(patch({ muxPlaybackId: null }))).toBe(NO_IDENTIFIER);
+    expect(row).toEqual(before);
+  });
+
+  it('accepts an explicit null on the flip when the asset id remains, and still retires the link', async () => {
+    const { row, patch } = lessonApi();
+    await patch({ accessLevel: 'PAID', muxPlaybackId: null });
+
+    expect(row).toMatchObject({ accessLevel: 'PAID', videoProvider: 'MUX', muxPlaybackId: null });
+    expect(await refusal(patch({ muxPlaybackId: PUBLIC_PLAYBACK_ID }))).toBe(RETIRED);
   });
 });

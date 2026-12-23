@@ -385,17 +385,20 @@ the reason it exists is stated with it.
   where the operator's record of the upload belongs. And the PATCH response carries
   `muxPlaybackIdClearedForPaidAccess`, because a silent clear is a different bug wearing the same
   shape - the lesson editor warns beside the access level before the save and reports the API's
-  own answer after it. Nothing is stored: a column recording the clear could only drift from the
-  three fields that already describe the video. And the editor *adopts* the row that answer
+  own answer after it. The id itself is stored in `Lesson.retiredMuxPlaybackIds` whenever a FREE
+  lesson stops holding it, by a save or by a webhook, and a save that would leave a PAID lesson
+  carrying one of those ids is refused with a 400 the editor shows as written; set back to FREE, the
+  lesson may take the id again. The rule is `apps/api/src/common/retired-mux-playback.ts`. A ready
+  event for a PAID lesson un-retires the id it brings, because that asset has just been proved
+  signed-only. And the editor *adopts* the row that answer
   describes, the moment the save returns - `lessonEditorFieldsAfterSave` in `@diaz/shared` is that
   rule - because the form it saved from still holds the retired id until `load()` returns from
   `/admin/programs`, and a second Save in that window PATCHes it back onto a row that is PAID by
-  then: the transition is PAID -> PAID, no clear is due, and the identifier is written straight
-  back under a plain "Lesson saved.". An in-flight guard on submit closes the same window from the
-  other side. `apps/diaz-ondemand-web` has no tests of its pages, so nothing mechanical
-  guards this: an agent deleting the adoption as a redundant pre-reload write re-opens the leak
-  with every check still green, which is why the rule and its tests live in `packages/shared` and pin the rule
-  rather than the wiring.
+  then, which the API refuses, so the operator would be told a save failed over an id they never
+  typed. An in-flight guard on submit closes the same window from the other side.
+  `apps/diaz-ondemand-web` has no tests of its pages, so nothing mechanical guards the adoption,
+  which is why the rule and its tests live in `packages/shared` and pin the rule rather than the
+  wiring.
   `youtubeVideoId` is deliberately not cleared, and the asymmetry is a conclusion rather than an
   omission. A Mux playback id is rotatable; a YouTube video id is the video's permanent name on
   YouTube, so re-ingesting yields the same id and clearing the column retires nothing that

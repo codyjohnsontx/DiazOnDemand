@@ -1,11 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { Prisma, VideoProvider } from '@diaz/db';
+import { AccessLevel, Prisma, VideoProvider } from '@diaz/db';
 import type { AdminLessonUploadDto, CurriculumMetadata } from '@diaz/shared';
 import {
   clearsMuxPlaybackIdOnPaidTransition,
   createCurriculumTags,
   isStoredIdentifierAbsent,
 } from '@diaz/shared';
+import { isRetiredMuxPlaybackId, retireMuxPlaybackId } from '../common/retired-mux-playback.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mapAdminLessonSummary } from '../content/lesson-presentation.js';
 import { MuxDirectUploadService } from '../mux/mux-direct-upload.service.js';
@@ -16,7 +17,19 @@ type LessonVideoRow = {
   videoProvider: string;
   muxAssetId: string | null;
   muxPlaybackId: string | null;
+  retiredMuxPlaybackIds: string[];
 };
+
+// Shown to the operator as written, after the lesson editor's own "Lesson could
+// not be saved.", so they use the labels that page uses.
+const RETIRED_LINK_REFUSAL =
+  "This lesson's old video link was retired because it was in use while the lesson was free, and " +
+  'it cannot be restored while the lesson is premium. Upload the video again to get a new link, ' +
+  'or change Access level back to Free lesson to use the old one.';
+
+const NO_MUX_IDENTIFIER_REFUSAL =
+  'A lesson that uses Mux as its video source needs a Mux playback ID or a Mux asset ID, and this ' +
+  'save would leave it with neither. Enter one of them, or change Video source to No video source.';
 
 /**
  * What a Prisma update sets this field to, or `undefined` when the write leaves
@@ -66,32 +79,62 @@ function nextStoredValue(field: string | null | undefined, stored: string | null
  * remedy named - re-create the asset with a signed-only playback policy. The
  * loop an operator can get into here ends at the right instruction rather than
  * at a lesson that quietly plays for free.
+ *
+ * Every other save goes through here too, and two are refused with a 400 the
+ * lesson editor shows as is: one that would put a retired playback id on a PAID
+ * lesson - see `retireMuxPlaybackId`, which also records what this write retires
+ * - and one that would leave a MUX lesson with neither identifier, which the
+ * constraint would otherwise answer with a 500. Both judge the row the write
+ * would leave, so it does not matter which sequence of saves led to it.
  */
 export function planPaidAccessTransition(
   lesson: LessonVideoRow,
   data: Prisma.LessonUpdateInput,
 ): { data: Prisma.LessonUpdateInput; muxPlaybackIdClearedForPaidAccess: boolean } {
+  const accessLevel =
+    nextStoredValue(nextFieldValue(data.accessLevel), lesson.accessLevel) ?? lesson.accessLevel;
   const cleared = clearsMuxPlaybackIdOnPaidTransition({
     previousAccessLevel: lesson.accessLevel,
-    nextAccessLevel: nextStoredValue(nextFieldValue(data.accessLevel), lesson.accessLevel),
+    nextAccessLevel: accessLevel,
     storedMuxPlaybackId: lesson.muxPlaybackId,
     incomingMuxPlaybackId: nextFieldValue(data.muxPlaybackId),
   });
 
-  if (!cleared) {
-    return { data, muxPlaybackIdClearedForPaidAccess: false };
-  }
-
+  const muxPlaybackId = cleared
+    ? null
+    : nextStoredValue(nextFieldValue(data.muxPlaybackId), lesson.muxPlaybackId);
   const muxAssetId = nextStoredValue(nextFieldValue(data.muxAssetId), lesson.muxAssetId);
   const videoProvider = nextStoredValue(nextFieldValue(data.videoProvider), lesson.videoProvider);
+  const lacksMuxIdentifier =
+    videoProvider === VideoProvider.MUX &&
+    isStoredIdentifierAbsent(muxPlaybackId) &&
+    isStoredIdentifierAbsent(muxAssetId);
+
+  const retired = retireMuxPlaybackId(lesson, { accessLevel, muxPlaybackId });
+
+  // Against the list this write leaves, so a padded copy of the id it retires
+  // does not pass as a new one.
+  if (
+    accessLevel === AccessLevel.PAID &&
+    isRetiredMuxPlaybackId({ ...lesson, ...retired }, muxPlaybackId)
+  ) {
+    throw new BadRequestException(RETIRED_LINK_REFUSAL);
+  }
+
+  if (lacksMuxIdentifier && !cleared) {
+    throw new BadRequestException(NO_MUX_IDENTIFIER_REFUSAL);
+  }
+
+  if (!cleared) {
+    return { data: { ...data, ...retired }, muxPlaybackIdClearedForPaidAccess: false };
+  }
 
   return {
     data: {
       ...data,
+      ...retired,
       muxPlaybackId: null,
-      ...(videoProvider === VideoProvider.MUX && isStoredIdentifierAbsent(muxAssetId)
-        ? { videoProvider: VideoProvider.NONE }
-        : {}),
+      ...(lacksMuxIdentifier ? { videoProvider: VideoProvider.NONE } : {}),
     },
     muxPlaybackIdClearedForPaidAccess: true,
   };
@@ -242,10 +285,9 @@ export class AdminService {
     // A fact about this save, not about the row, so it is answered here and
     // never stored: the lesson editor sends the playback id it loaded, and an
     // operator who flips the switch and finds the field empty has to be told
-    // why at the moment it happens. Nothing about the saved row records that a
-    // clear took place - by design, since a column recording it could only
-    // drift from the three fields that already describe the video - so the
-    // response is the one place the answer can come from.
+    // why at the moment it happens. `retiredMuxPlaybackIds` says which ids the
+    // lesson has lost, not which save lost them, so the response is the one
+    // place the answer can come from.
     return {
       ...saved,
       muxPlaybackIdClearedForPaidAccess: transition.muxPlaybackIdClearedForPaidAccess,

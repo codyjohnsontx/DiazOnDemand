@@ -134,6 +134,9 @@ model Lesson {
   // resolveLessonVideoState in @diaz/shared.
   muxUploadId      String?
   muxVideoError    String?
+  // Playback ids this lesson stopped holding while it was FREE, which a PAID
+  // lesson may not carry again - see retired-mux-playback.ts in apps/api.
+  retiredMuxPlaybackIds String[] @default([])
   durationSeconds  Int?
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt

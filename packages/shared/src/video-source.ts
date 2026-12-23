@@ -307,15 +307,10 @@ export function clearsMuxPlaybackIdOnPaidTransition(transition: {
  * did not type. `clearsMuxPlaybackIdOnPaidTransition` is exactly such a change:
  * the API clears `muxPlaybackId` on a FREE -> PAID flip, answers the cleared
  * row, and the form is then holding an identifier that no longer exists on the
- * lesson. A second save in that state PATCHes it straight back - the API sees
- * PAID -> PAID, correctly does not clear, and writes the id it was given, so one
- * extra click silently undoes the retirement and reports "Lesson saved."
- *
- * That was found by an independent review of the change that introduced the
- * clear, and reproduced against the real transition function before this was
- * written: save one gives PAID with a null playback id, save two gives PAID
- * carrying the public id again. Which is the state the clear exists to prevent,
- * reached through the button that performs it.
+ * lesson. A second save in that state PATCHes it straight back. The API refuses
+ * that write, because it records which ids a lesson has retired, so what this
+ * adoption prevents is an operator being told their next ordinary save failed
+ * over an id they never typed.
  *
  * The rule is therefore "believe the answer, not the form". Every field here is
  * taken from the saved row rather than merged with what the form held, because

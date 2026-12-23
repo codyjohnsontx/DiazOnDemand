@@ -806,9 +806,14 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   the rotation itself and is left alone. A lesson that keeps its `muxAssetId` lands in the
   **waiting-for-Mux** state; one with no asset id to fall back on drops to `videoProvider = NONE`,
   the not-yet-filmed state, because `lesson_video_provider_consistency_chk` refuses a Mux row
-  holding neither identifier. Nothing about the clear is stored: the PATCH response carries
+  holding neither identifier. The PATCH response carries
   `muxPlaybackIdClearedForPaidAccess`, and the lesson editor warns beside the access level before
-  the save and reports what the API answered after it. `youtubeVideoId` is deliberately **not**
+  the save and reports what the API answered after it. Every playback id a lesson stops holding
+  while it is `FREE` is kept in `retiredMuxPlaybackIds`, and a save that would leave the lesson
+  `PAID` and carrying one of them answers 400 with a message the editor shows. Set the lesson back
+  to `FREE` and the id is accepted again; a `video.asset.ready` accepted for a `PAID` lesson also
+  takes the id it brings off that list, because it has just proved the asset signed-only. A save that would leave a Mux lesson with neither a
+  playback id nor an asset id answers 400 the same way. `youtubeVideoId` is deliberately **not**
   cleared - a YouTube video id is the video's permanent name on YouTube, so re-ingesting yields
   the same id, there is no signed variant to rotate to, and clearing it would break a working
   lesson while retiring nothing. That remedy is in YouTube Studio, and the editor says so beside
@@ -1546,7 +1551,7 @@ unset throughout and a non-loopback `DATABASE_URL` so every deployment check was
 `pnpm test` runs everything: vitest in `apps/api`, `packages/shared` and `apps/diaz-ondemand-web`,
 and Jest with the `jest-expo` preset in `apps/mobile`, because vitest does not carry React Native's
 transform. The remaining workspaces still have no runner at all. The web suite covers
-`lib/member-access.ts` and `middleware.ts`, and no pages. For `middleware.ts`: with the coming-soon
+`middleware.ts`, the Next and Tailwind configs and helpers in `lib/`, and no pages. For `middleware.ts`: with the coming-soon
 wall on, every path but `/` must redirect there rather than answer 500, which it did while the
 redirect was a `Response.redirect` whose headers Clerk could not append to. The mobile suite is deliberately small, nine
 tests. Six are from the sign-in entry in "Security Invariants": an unknown address
