@@ -126,6 +126,18 @@ function outgoingVideoIdentifiers(
   };
 }
 
+function findLessonContext(programs: AdminProgramWithContentDto[], lessonId: string) {
+  for (const program of programs) {
+    for (const course of program.courses) {
+      const lesson = course.lessons.find((entry) => entry.id === lessonId);
+      if (lesson) {
+        return { lesson, course, program };
+      }
+    }
+  }
+  return null;
+}
+
 export default function AdminLessonDetailPage() {
   const params = useParams<{ id: string }>();
   const lessonId = params.id;
@@ -144,6 +156,7 @@ export default function AdminLessonDetailPage() {
   const curriculumSkillInputId = 'curriculum-skill';
   const curriculumLevelInputId = 'curriculum-level';
   const [programs, setPrograms] = useState<AdminProgramWithContentDto[] | null>(null);
+  const latestPrograms = useRef<AdminProgramWithContentDto[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   // A save is not instant and the form it was built from keeps accepting clicks
@@ -166,21 +179,10 @@ export default function AdminLessonDetailPage() {
     curriculum: createDefaultCurriculum('bjj'),
   });
 
-  const lessonContext = useMemo(() => {
-    if (programs === null) {
-      return undefined;
-    }
-
-    for (const program of programs) {
-      for (const course of program.courses) {
-        const found = course.lessons.find((entry) => entry.id === lessonId);
-        if (found) {
-          return { lesson: found, course, program };
-        }
-      }
-    }
-    return null;
-  }, [lessonId, programs]);
+  const lessonContext = useMemo(
+    () => (programs === null ? undefined : findLessonContext(programs, lessonId)),
+    [lessonId, programs],
+  );
   const lesson = lessonContext?.lesson;
   const program = lessonContext?.program;
   // Derived from the saved row, not from the form: the point is to show which
@@ -191,10 +193,24 @@ export default function AdminLessonDetailPage() {
     lesson,
   );
 
+  const replacePrograms = useCallback(
+    (next: AdminProgramWithContentDto[]) => {
+      const held = latestPrograms.current && findLessonContext(latestPrograms.current, lessonId);
+      const replacement = findLessonContext(next, lessonId);
+      latestPrograms.current = next;
+      setPrograms(next);
+      if (held && replacement) {
+        const adopted = lessonEditorFieldsAfterRowChange(held.lesson, replacement.lesson);
+        setForm((prev) => ({ ...prev, ...adopted }));
+      }
+    },
+    [lessonId],
+  );
+
   const load = async () => {
     try {
       const data = await apiFetch<AdminProgramWithContentDto[]>('/admin/programs');
-      setPrograms(data);
+      replacePrograms(data);
       setLoadError(null);
     } catch (requestError) {
       setLoadError(
@@ -242,21 +258,18 @@ export default function AdminLessonDetailPage() {
    */
   const applyLessonRow = useCallback(
     (next: AdminLessonSummary) => {
-      setPrograms((current) =>
-        current
-          ? current.map((entry) => ({
-              ...entry,
-              courses: entry.courses.map((course) => ({
-                ...course,
-                lessons: course.lessons.map((item) => (item.id === next.id ? next : item)),
-              })),
-            }))
-          : current,
+      if (!latestPrograms.current) return;
+      replacePrograms(
+        latestPrograms.current.map((entry) => ({
+          ...entry,
+          courses: entry.courses.map((course) => ({
+            ...course,
+            lessons: course.lessons.map((item) => (item.id === next.id ? next : item)),
+          })),
+        })),
       );
-      const adopted = lessonEditorFieldsAfterRowChange(lesson ?? next, next);
-      setForm((prev) => ({ ...prev, ...adopted }));
     },
-    [lesson],
+    [replacePrograms],
   );
 
   const onSave = async (event: FormEvent) => {

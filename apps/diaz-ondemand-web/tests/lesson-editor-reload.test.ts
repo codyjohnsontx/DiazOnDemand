@@ -43,6 +43,16 @@ const chooseAccessLevel = (value: string) =>
     accessLevel().dispatchEvent(new Event('change', { bubbles: true }));
   });
 
+const titleInput = () => container.querySelector<HTMLInputElement>('#lesson-title')!;
+const typeTitle = (value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      titleInput(),
+      value,
+    );
+    titleInput().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   row = { ...storedLesson };
@@ -98,6 +108,28 @@ describe('lesson editor when the reload after a save fails', () => {
 
     expect(alertText()).toBeNull();
     expect(text()).toContain('Lesson saved as premium, and the Mux playback ID was cleared.');
+  });
+
+  it('saves the video Mux restored before the retry, and keeps an unsaved edit', async () => {
+    await open();
+    await chooseAccessLevel('PAID');
+    catalogueFails = true;
+    await click('Save lesson');
+    row = { ...row, muxPlaybackId: 'playback-2', durationSeconds: 95 };
+    await typeTitle('Frames and Posts');
+    catalogueFails = false;
+    await click('Try again');
+
+    expect(titleInput().value).toBe('Frames and Posts');
+
+    await click('Save lesson');
+
+    expect(row).toMatchObject({
+      title: 'Frames and Posts',
+      accessLevel: 'PAID',
+      muxPlaybackId: 'playback-2',
+      durationSeconds: 95,
+    });
   });
 
   it('sends an access level changed back after the failed reload', async () => {
