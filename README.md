@@ -1551,7 +1551,8 @@ unset throughout and a non-loopback `DATABASE_URL` so every deployment check was
 `pnpm test` runs everything: vitest in `apps/api`, `packages/shared` and `apps/diaz-ondemand-web`,
 and Jest with the `jest-expo` preset in `apps/mobile`, because vitest does not carry React Native's
 transform. The remaining workspaces still have no runner at all. The web suite covers
-`middleware.ts`, the Next and Tailwind configs and helpers in `lib/`, and no pages. For `middleware.ts`: with the coming-soon
+`middleware.ts`, the Next and Tailwind configs, helpers in `lib/`, and one page path: the lesson
+editor when the reload after a save fails. For `middleware.ts`: with the coming-soon
 wall on, every path but `/` must redirect there rather than answer 500, which it did while the
 redirect was a `Response.redirect` whose headers Clerk could not append to. The mobile suite is deliberately small, nine
 tests. Six are from the sign-in entry in "Security Invariants": an unknown address

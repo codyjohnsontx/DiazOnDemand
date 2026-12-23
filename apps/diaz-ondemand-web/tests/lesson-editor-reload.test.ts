@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const apiFetch = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api-client', () => ({ useApiClient: () => apiFetch }));
+vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'lesson-1' }) }));
+vi.mock('@/components/app-shell', () => ({
+  AppShell: ({ children }: { children: unknown }) => children,
+}));
+
+import AdminLessonDetailPage from '../app/admin/lessons/[id]/page';
+
+const storedLesson = {
+  id: 'lesson-1',
+  title: 'Frame Fundamentals',
+  description: '',
+  accessLevel: 'FREE',
+  videoProvider: 'MUX',
+  muxAssetId: 'asset-1',
+  muxPlaybackId: 'playback-1',
+  youtubeVideoId: null,
+  durationSeconds: 60,
+  isPublished: false,
+};
+
+let row: typeof storedLesson | Record<string, unknown>;
+let catalogueFails: boolean;
+let root: Root;
+let container: HTMLElement;
+
+const text = () => container.textContent ?? '';
+const alertText = () => container.querySelector('[role="alert"]')?.textContent ?? null;
+const accessLevel = () => container.querySelector<HTMLSelectElement>('#lesson-access-level')!;
+const button = (label: string) =>
+  [...container.querySelectorAll('button')].find((entry) => entry.textContent === label)!;
+const click = (label: string) => act(async () => button(label).click());
+
+const chooseAccessLevel = (value: string) =>
+  act(async () => {
+    accessLevel().value = value;
+    accessLevel().dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  row = { ...storedLesson };
+  catalogueFails = false;
+  apiFetch.mockReset().mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === '/admin/programs') {
+      if (catalogueFails) throw new TypeError('Failed to fetch');
+      return [
+        { id: 'program-1', discipline: 'BJJ', courses: [{ id: 'course-1', lessons: [row] }] },
+      ];
+    }
+    if (init?.method !== 'PATCH') return row;
+
+    const sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+    const cleared =
+      row.accessLevel === 'FREE' && sent.accessLevel === 'PAID' && Boolean(row.muxPlaybackId);
+    row = { ...row, ...sent, ...(cleared ? { muxPlaybackId: null } : {}) };
+    return { ...row, muxPlaybackIdClearedForPaidAccess: cleared };
+  });
+  container = document.body.appendChild(document.createElement('div'));
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+const open = () => act(async () => root.render(createElement(AdminLessonDetailPage)));
+
+describe('lesson editor when the reload after a save fails', () => {
+  it('keeps the cleared playback ID notice and the form, and reports the failed reload', async () => {
+    await open();
+    await chooseAccessLevel('PAID');
+    catalogueFails = true;
+    await click('Save lesson');
+
+    expect(row).toMatchObject({ accessLevel: 'PAID', muxPlaybackId: null });
+    expect(text()).toContain('Lesson saved as premium, and the Mux playback ID was cleared.');
+    expect(text()).toContain('Redeliver video.asset.ready from the Mux dashboard first');
+    expect(accessLevel().value).toBe('PAID');
+    expect(alertText()).toContain('could not be refreshed');
+  });
+
+  it('drops the banner and keeps the save status once a retry succeeds', async () => {
+    await open();
+    await chooseAccessLevel('PAID');
+    catalogueFails = true;
+    await click('Save lesson');
+    catalogueFails = false;
+    await click('Try again');
+
+    expect(alertText()).toBeNull();
+    expect(text()).toContain('Lesson saved as premium, and the Mux playback ID was cleared.');
+  });
+
+  it('sends an access level changed back after the failed reload', async () => {
+    await open();
+    await chooseAccessLevel('PAID');
+    catalogueFails = true;
+    await click('Save lesson');
+    await chooseAccessLevel('FREE');
+    await click('Save lesson');
+
+    expect(row).toMatchObject({ accessLevel: 'FREE' });
+  });
+
+  it('shows the new published state beside the publish status', async () => {
+    await open();
+    catalogueFails = true;
+    await click('Publish lesson');
+
+    expect(text()).toContain('Lesson published.');
+    expect(button('Move to draft')).toBeDefined();
+  });
+
+  it('still replaces the page when the first load fails', async () => {
+    catalogueFails = true;
+    await open();
+
+    expect(text()).toContain('Lesson editor unavailable');
+    expect(container.querySelector('form')).toBeNull();
+  });
+});

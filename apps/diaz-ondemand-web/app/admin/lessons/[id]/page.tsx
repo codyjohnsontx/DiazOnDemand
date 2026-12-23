@@ -80,6 +80,11 @@ const PAID_CLEAR_REMEDY_RESET_SOURCE =
   'dashboard. Otherwise re-create it in Mux with a signed-only playback policy and save the ' +
   'new asset ID.';
 
+/** What both lesson PATCH routes answer: the stored row, with its tags not mapped to a curriculum. */
+type SavedLesson = Omit<AdminLessonSummary, 'curriculum'> & {
+  muxPlaybackIdClearedForPaidAccess?: boolean;
+};
+
 type LessonEditorForm = {
   title: string;
   description: string;
@@ -197,7 +202,6 @@ export default function AdminLessonDetailPage() {
           ? `Lesson editor could not be loaded right now. ${requestError.message}`
           : 'Lesson editor could not be loaded right now.',
       );
-      setPrograms([]);
     }
   };
 
@@ -298,14 +302,7 @@ export default function AdminLessonDetailPage() {
         return;
       }
 
-      const saved = await apiFetch<{
-        muxPlaybackIdClearedForPaidAccess?: boolean;
-        accessLevel: AccessLevel;
-        videoProvider: VideoProvider;
-        muxAssetId: string | null;
-        muxPlaybackId: string | null;
-        youtubeVideoId: string | null;
-      }>(`/admin/lessons/${lessonId}`, {
+      const saved = await apiFetch<SavedLesson>(`/admin/lessons/${lessonId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           title: current.title,
@@ -346,8 +343,12 @@ export default function AdminLessonDetailPage() {
       // round trip lands the form still holds the playback ID this save just
       // retired - so the reload is far too late to be the only thing that
       // reconciles them. The rule lives in `@diaz/shared` so it can be tested;
-      // this app's tests cover no pages.
+      // this app's tests do not cover the adoption.
       setForm((prev) => ({ ...prev, ...lessonEditorFieldsAfterSave(saved) }));
+      // The form outlives a failed reload, so the row it is compared against has
+      // to be the saved one. Against the old row, the next save would read this
+      // save as a change made behind the form and undo the operator's next edit.
+      applyLessonRow({ ...saved, curriculum: current.curriculum });
       await load();
     } catch (requestError) {
       setStatus(
@@ -362,15 +363,18 @@ export default function AdminLessonDetailPage() {
 
   const togglePublish = async () => {
     if (!lesson) return;
-    await apiFetch(`/admin/lessons/${lesson.id}/publish`, {
+    const saved = await apiFetch<SavedLesson>(`/admin/lessons/${lesson.id}/publish`, {
       method: 'PATCH',
       body: JSON.stringify({ isPublished: !lesson.isPublished }),
     });
     setStatus(lesson.isPublished ? 'Lesson moved to draft.' : 'Lesson published.');
+    applyLessonRow({ ...saved, curriculum: lesson.curriculum });
     await load();
   };
 
-  if (loadError) {
+  // Only a first load that fails has nothing to show. A failed reload is
+  // reported beside the form instead, which still holds the save status.
+  if (loadError && programs === null) {
     return (
       <AppShell>
         <EmptyState description={loadError} title="Lesson editor unavailable" />
@@ -615,6 +619,19 @@ export default function AdminLessonDetailPage() {
               Preview lesson
             </ButtonLink>
           </CardActions>
+          {loadError ? (
+            <div
+              className="flex flex-col items-start gap-300 rounded-200 border border-border-critical bg-surface-critical-faint p-400"
+              role="alert"
+            >
+              <p className="text-body-200 text-foreground-critical">
+                This page could not be refreshed, so it may be out of date.
+              </p>
+              <Button onClick={() => void load()} size="sm" variant="secondary">
+                Try again
+              </Button>
+            </div>
+          ) : null}
           {status ? (
             <p aria-live="polite" className="text-body-200 text-foreground-success">
               {status}
