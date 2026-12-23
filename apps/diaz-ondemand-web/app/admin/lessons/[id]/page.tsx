@@ -157,6 +157,7 @@ export default function AdminLessonDetailPage() {
   const curriculumLevelInputId = 'curriculum-level';
   const [programs, setPrograms] = useState<AdminProgramWithContentDto[] | null>(null);
   const latestPrograms = useRef<AdminProgramWithContentDto[] | null>(null);
+  const latestLoad = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   // A save is not instant and the form it was built from keeps accepting clicks
@@ -208,14 +209,18 @@ export default function AdminLessonDetailPage() {
   );
 
   const load = async () => {
-    // A reload answers with the rows as they were when it was asked. If a save, a
-    // poll or another reload has replaced them since, that answer is the older one.
+    // A reload answers with the rows as they were when it was asked. If a save or a
+    // poll has replaced them since, or a later reload was asked, that answer is the
+    // older one and changes neither the rows nor the banner.
+    const asked = ++latestLoad.current;
     const heldWhenAsked = latestPrograms.current;
     try {
       const data = await apiFetch<AdminProgramWithContentDto[]>('/admin/programs');
-      if (latestPrograms.current === heldWhenAsked) replacePrograms(data);
+      if (asked !== latestLoad.current || latestPrograms.current !== heldWhenAsked) return;
+      replacePrograms(data);
       setLoadError(null);
     } catch (requestError) {
+      if (asked !== latestLoad.current) return;
       setLoadError(
         requestError instanceof Error
           ? `Lesson editor could not be loaded right now. ${requestError.message}`
@@ -359,8 +364,7 @@ export default function AdminLessonDetailPage() {
       // reload reconciles this form with `/admin/programs`, and until that
       // round trip lands the form still holds the playback ID this save just
       // retired - so the reload is far too late to be the only thing that
-      // reconciles them. The rule lives in `@diaz/shared` so it can be tested;
-      // this app's tests do not cover the adoption.
+      // reconciles them. The rule lives in `@diaz/shared`, where it is tested.
       setForm((prev) => ({ ...prev, ...lessonEditorFieldsAfterSave(saved) }));
       // The form outlives a failed reload, so the row it is compared against has
       // to be the saved one. Against the old row, the next save would read this

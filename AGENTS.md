@@ -396,8 +396,8 @@ the reason it exists is stated with it.
   `/admin/programs`, and a second Save in that window PATCHes it back onto a row that is PAID by
   then, which the API refuses, so the operator would be told a save failed over an id they never
   typed. An in-flight guard on submit closes the same window from the other side.
-  `apps/diaz-ondemand-web` has no test of the adoption, so nothing mechanical guards it,
-  which is why the rule and its tests live in `packages/shared` and pin the rule rather than the
+  The page test in `apps/diaz-ondemand-web` still passes with that call removed, because the editor
+  also adopts the saved row through `applyLessonRow`, which is why the rule and its tests live in `packages/shared` and pin the rule rather than the
   wiring.
   `youtubeVideoId` is deliberately not cleared, and the asymmetry is a conclusion rather than an
   omission. A Mux playback id is rotatable; a YouTube video id is the video's permanent name on

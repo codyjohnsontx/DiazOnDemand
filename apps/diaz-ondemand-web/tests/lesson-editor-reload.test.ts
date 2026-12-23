@@ -33,6 +33,17 @@ let container: HTMLElement;
 const catalogue = () => [
   { id: 'program-1', discipline: 'BJJ', courses: [{ id: 'course-1', lessons: [row] }] },
 ];
+const holdNextRequest = () => {
+  const held = { answer: (_value: unknown) => {}, fail: (_error: Error) => {} };
+  apiFetch.mockImplementationOnce(
+    () =>
+      new Promise((resolve, reject) => {
+        held.answer = resolve;
+        held.fail = reject;
+      }),
+  );
+  return held;
+};
 const text = () => container.textContent ?? '';
 const alertText = () => container.querySelector('[role="alert"]')?.textContent ?? null;
 const accessLevel = () => container.querySelector<HTMLSelectElement>('#lesson-access-level')!;
@@ -138,18 +149,58 @@ describe('lesson editor when the reload after a save fails', () => {
     catalogueFails = true;
     await click('Publish lesson');
     catalogueFails = false;
-    let answerRetry = () => {};
+    const retry = holdNextRequest();
     const beforeSave = catalogue();
-    apiFetch.mockImplementationOnce(
-      () => new Promise((resolve) => (answerRetry = () => resolve(beforeSave))),
-    );
     await click('Try again');
     await chooseAccessLevel('PAID');
     await click('Save lesson');
-    await act(async () => answerRetry());
+    await act(async () => retry.answer(beforeSave));
 
     expect(accessLevel().value).toBe('PAID');
     expect(container.querySelector<HTMLInputElement>('#mux-playback-id')!.value).toBe('');
+  });
+
+  it('keeps the banner when a reload asked before the failed one answers late', async () => {
+    await open();
+    catalogueFails = true;
+    await click('Publish lesson');
+    const retry = holdNextRequest();
+    const beforeSave = catalogue();
+    await click('Try again');
+    await click('Save lesson');
+    await act(async () => retry.answer(beforeSave));
+
+    expect(alertText()).toContain('could not be refreshed');
+  });
+
+  it('applies the newest of two overlapping retries, whichever answers first', async () => {
+    await open();
+    catalogueFails = true;
+    await click('Publish lesson');
+    const older = holdNextRequest();
+    const beforeWebhook = catalogue();
+    await click('Try again');
+    row = { ...row, durationSeconds: 95 };
+    const newer = holdNextRequest();
+    await click('Try again');
+    await act(async () => older.answer(beforeWebhook));
+    await act(async () => newer.answer(catalogue()));
+
+    expect(container.querySelector<HTMLInputElement>('#lesson-duration-seconds')!.value).toBe('95');
+    expect(alertText()).toBeNull();
+  });
+
+  it('does not raise the banner for an older retry that fails after a newer one', async () => {
+    await open();
+    catalogueFails = true;
+    await click('Publish lesson');
+    const older = holdNextRequest();
+    await click('Try again');
+    catalogueFails = false;
+    await click('Try again');
+    await act(async () => older.fail(new TypeError('Failed to fetch')));
+
+    expect(alertText()).toBeNull();
   });
 
   it('sends an access level changed back after the failed reload', async () => {
