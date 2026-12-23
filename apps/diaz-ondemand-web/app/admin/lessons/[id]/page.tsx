@@ -40,6 +40,7 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api-client';
+import { messageFrom } from '@/lib/api-shared';
 
 // What forces the clear is stated flatly, because it holds either way: nothing
 // on the lesson records the asset's playback policy. The two things that would
@@ -260,10 +261,9 @@ export default function AdminLessonDetailPage() {
     // A second click while the first save is outstanding re-sends the form as it
     // stood before the API answered, and the API is then looking at a row it has
     // already changed. On a FREE -> PAID flip that means PATCHing the cleared
-    // playback ID back onto a row that is PAID by then: the transition is
-    // PAID -> PAID, no clear is due, and the identifier the first save retired is
-    // written straight back under a plain "Lesson saved.". One click is the only
-    // save this form is describing.
+    // playback ID back onto a row that is PAID by then, which the API refuses, so
+    // a double click would report a failed save right after a successful one. One
+    // click is the only save this form is describing.
     if (saving) return;
     setSaving(true);
 
@@ -352,7 +352,7 @@ export default function AdminLessonDetailPage() {
     } catch (requestError) {
       setStatus(
         requestError instanceof Error
-          ? `Lesson could not be saved. ${requestError.message}`
+          ? `Lesson could not be saved. ${messageFrom(requestError, requestError.message)}`
           : 'Lesson could not be saved.',
       );
     } finally {

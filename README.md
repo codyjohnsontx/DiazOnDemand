@@ -806,9 +806,13 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   the rotation itself and is left alone. A lesson that keeps its `muxAssetId` lands in the
   **waiting-for-Mux** state; one with no asset id to fall back on drops to `videoProvider = NONE`,
   the not-yet-filmed state, because `lesson_video_provider_consistency_chk` refuses a Mux row
-  holding neither identifier. Nothing about the clear is stored: the PATCH response carries
+  holding neither identifier. The PATCH response carries
   `muxPlaybackIdClearedForPaidAccess`, and the lesson editor warns beside the access level before
-  the save and reports what the API answered after it. `youtubeVideoId` is deliberately **not**
+  the save and reports what the API answered after it. Every playback id a lesson stops holding
+  while it is `FREE` is kept in `retiredMuxPlaybackIds`, and a save that would leave the lesson
+  `PAID` and carrying one of them answers 400 with a message the editor shows. Set the lesson back
+  to `FREE` and the id is accepted again. A save that would leave a Mux lesson with neither a
+  playback id nor an asset id answers 400 the same way. `youtubeVideoId` is deliberately **not**
   cleared - a YouTube video id is the video's permanent name on YouTube, so re-ingesting yields
   the same id, there is no signed variant to rotate to, and clearing it would break a working
   lesson while retiring nothing. That remedy is in YouTube Studio, and the editor says so beside

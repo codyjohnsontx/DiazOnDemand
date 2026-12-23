@@ -18,6 +18,7 @@
  * Without it the suite skips, except on CI where a skip would silently drop the
  * only coverage this constraint has.
  */
+import { BadRequestException } from '@nestjs/common';
 import { AccessLevel, PrismaClient, VideoProvider } from '@diaz/db';
 import { LessonVideoState, isAwaitingMuxPlayback, resolveLessonVideoState } from '@diaz/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -395,6 +396,75 @@ describe.skipIf(!prismaClient)('Mux ingestion (database-backed)', () => {
       const after = await prismaClient!.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
 
       expect(after.muxPlaybackId).toBeNull();
+    });
+
+    it('stores the retired link, refuses it while paid and takes it back when free', async () => {
+      const lesson = await createFreeMuxLesson();
+      expect(lesson.retiredMuxPlaybackIds).toEqual([]);
+      await admin.updateLesson(lesson.id, editorSave(lesson));
+
+      await expect(admin.updateLesson(lesson.id, editorSave(lesson))).rejects.toThrow(
+        BadRequestException,
+      );
+      const paid = await prismaClient!.lesson.findUniqueOrThrow({ where: { id: lesson.id } });
+      expect(paid.muxPlaybackId).toBeNull();
+      expect(paid.retiredMuxPlaybackIds).toEqual([PUBLIC_PLAYBACK_ID]);
+
+      const free = await admin.updateLesson(
+        lesson.id,
+        editorSave(lesson, { accessLevel: AccessLevel.FREE }),
+      );
+      expect(free.muxPlaybackId).toBe(PUBLIC_PLAYBACK_ID);
+    });
+
+    // This save reached `lesson_video_provider_consistency_chk` and answered 500.
+    it('answers 400 when an explicit null would leave no Mux identifier', async () => {
+      const lesson = await createFreeMuxLesson({ muxAssetId: null });
+
+      await expect(
+        admin.updateLesson(lesson.id, { accessLevel: AccessLevel.PAID, muxPlaybackId: null }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(await prismaClient!.lesson.findUniqueOrThrow({ where: { id: lesson.id } })).toEqual(
+        lesson,
+      );
+    });
+
+    it('retires a link the webhooks replaced while the lesson was free', async () => {
+      const byUpload = await createFreeMuxLesson({ muxUploadId: `upload-${nextAssetId()}` });
+      const byAsset = await createFreeMuxLesson({ muxPlaybackId: 'olderPublicPlaybackId' });
+
+      await service.handleMuxWebhook({
+        type: 'video.upload.asset_created',
+        data: { id: byUpload.muxUploadId!, asset_id: nextAssetId() },
+      });
+      await service.handleMuxWebhook(assetReady(byAsset.muxAssetId!));
+
+      for (const lesson of [byUpload, byAsset]) {
+        await admin.updateLesson(lesson.id, { accessLevel: AccessLevel.PAID });
+        await expect(
+          admin.updateLesson(lesson.id, { muxPlaybackId: lesson.muxPlaybackId }),
+        ).rejects.toThrow(/video link was retired/);
+      }
+    });
+
+    // PAID -> FREE -> PAID on a signed-only asset. Redelivery is the remedy the
+    // lesson editor names, and the save after it resends the id it restored.
+    it('lets a ready event restore a signed-only link, and the next save keep it', async () => {
+      const lesson = await createFreeMuxLesson({ muxPlaybackId: SIGNED_PLAYBACK_ID });
+      await admin.updateLesson(lesson.id, editorSave(lesson));
+
+      await service.handleMuxWebhook({
+        type: 'video.asset.ready',
+        data: {
+          id: lesson.muxAssetId!,
+          playback_ids: [{ id: SIGNED_PLAYBACK_ID, policy: 'signed' }],
+        },
+      });
+      const saved = await admin.updateLesson(lesson.id, editorSave(lesson));
+
+      expect(saved.muxPlaybackId).toBe(SIGNED_PLAYBACK_ID);
+      expect(saved.retiredMuxPlaybackIds).toEqual([]);
     });
   });
 

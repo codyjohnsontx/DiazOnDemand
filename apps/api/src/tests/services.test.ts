@@ -1550,9 +1550,12 @@ describe('WebhooksService Mux asset sync', () => {
     const service = new WebhooksService(
       createPrismaService({
         lesson: {
-          findFirst: vi
-            .fn()
-            .mockResolvedValue({ id: 'lesson-1', accessLevel: 'PAID', videoProvider: 'MUX' }),
+          findFirst: vi.fn().mockResolvedValue({
+            id: 'lesson-1',
+            accessLevel: 'PAID',
+            retiredMuxPlaybackIds: [],
+            videoProvider: 'MUX',
+          }),
           update,
         },
       }),

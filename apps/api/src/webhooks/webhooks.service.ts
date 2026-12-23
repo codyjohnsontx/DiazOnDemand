@@ -20,6 +20,7 @@ import {
 import { syncEntitlementFromSubscriptions } from '../billing/entitlement-sync.js';
 import { withMemberAccessLock } from '../billing/member-access-lock.js';
 import { isLiveStripeSubscription } from '../common/entitlement.js';
+import { isRetiredMuxPlaybackId, retireMuxPlaybackId } from '../common/retired-mux-playback.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const MUX_SIGNATURE_TOLERANCE_SECONDS = 300;
@@ -877,6 +878,7 @@ export class WebhooksService {
         // in the same write, which is the other identifier the constraint
         // accepts on a MUX row.
         ...(isStoredIdentifierAbsent(lesson.muxPlaybackId) ? {} : { muxPlaybackId: null }),
+        ...retireMuxPlaybackId(lesson, { accessLevel: lesson.accessLevel, muxPlaybackId: null }),
         ...(lesson.videoProvider === VideoProvider.MUX ? {} : { videoProvider: VideoProvider.MUX }),
       },
     });
@@ -1123,7 +1125,26 @@ export class WebhooksService {
       !isStoredIdentifierAbsent(lesson.muxUploadId) && uploadId === lesson.muxUploadId;
     const bringsPlaybackId = Boolean(playbackId) && playbackId !== lesson.muxPlaybackId;
     const data = {
-      ...(bringsPlaybackId ? { muxPlaybackId: playbackId } : {}),
+      ...(bringsPlaybackId
+        ? {
+            muxPlaybackId: playbackId,
+            ...retireMuxPlaybackId(lesson, {
+              accessLevel: lesson.accessLevel,
+              muxPlaybackId: playbackId,
+            }),
+          }
+        : {}),
+      // Reaching here on a PAID lesson proves the asset is signed-only, so an id
+      // retired by a PAID -> FREE -> PAID round trip was never watchable without
+      // a token. It stops being retired; otherwise the next ordinary save, which
+      // resends the id this event just restored, would be refused.
+      ...(lesson.accessLevel === 'PAID' && isRetiredMuxPlaybackId(lesson, playbackId)
+        ? {
+            retiredMuxPlaybackIds: lesson.retiredMuxPlaybackIds.filter(
+              (retired) => retired.trim() !== playbackId,
+            ),
+          }
+        : {}),
       ...(durationSeconds !== null && durationSeconds !== lesson.durationSeconds
         ? { durationSeconds }
         : {}),

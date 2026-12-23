@@ -1,0 +1,11 @@
+-- The Mux playback ids a lesson stopped holding while it was free.
+--
+-- A free lesson publishes its playback id, so once that id leaves the row the
+-- lesson must not carry it again while it is paid. Nothing else on the row can
+-- tell a retired id from a newly pasted one: both are opaque Mux identifiers.
+--
+-- Additive only: existing rows get an empty list and no existing column or
+-- constraint changes. The API code that shipped before this migration ignores
+-- the column, so apply this first and deploy the API second. Links retired
+-- before this migration ran were never recorded and cannot be backfilled.
+ALTER TABLE "Lesson" ADD COLUMN "retiredMuxPlaybackIds" TEXT[] DEFAULT ARRAY[]::TEXT[];
