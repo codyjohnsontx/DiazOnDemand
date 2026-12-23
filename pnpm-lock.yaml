@@ -138,6 +138,9 @@ importers:
       eslint-config-next:
         specifier: 15.5.29
         version: 15.5.29(eslint@8.57.1)(typescript@5.9.3)
+      jsdom:
+        specifier: ^20.0.3
+        version: 20.0.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       postcss:
         specifier: ^8.5.1
         version: 8.5.6

@@ -403,11 +403,12 @@ still checked at the end: an upload created signed-only for a premium lesson tha
 while encoding is refused with the same remedy as a pasted asset id.
 
 The webhooks also write the row behind an open editor, so the editor adopts only what the
-webhook changed from every polled row (`lessonEditorFieldsAfterRowChange`), the measured
+webhook changed from every polled or reloaded row (`lessonEditorFieldsAfterRowChange`), the measured
 `durationSeconds` included, and re-reads the row the same way right before every Save - a Save
 that resent the form would otherwise blank the asset id the webhook just bound, or put a
 typed-in planned length back over the real one, and an unchanged stored value is never adopted
-because that would revert an unsaved edit. The upload control is withheld while the form's access
+because that would revert an unsaved edit. A reload that answers after a newer row has replaced the
+one it started from, or after a later reload was asked, is ignored. The upload control is withheld while the form's access
 level differs from the saved one, because the upload's playback policy comes from the saved tier.
 Saving a lesson as a YouTube lesson clears both upload columns on the server, so a switch away
 from Mux cannot leave a working YouTube video badged as uploading or failed. Uploads that never send a file (the tab was
@@ -808,7 +809,8 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   the not-yet-filmed state, because `lesson_video_provider_consistency_chk` refuses a Mux row
   holding neither identifier. The PATCH response carries
   `muxPlaybackIdClearedForPaidAccess`, and the lesson editor warns beside the access level before
-  the save and reports what the API answered after it. Every playback id a lesson stops holding
+  the save and reports what the API answered after it, a report that stays on the page when the
+  reload after the save fails. Every playback id a lesson stops holding
   while it is `FREE` is kept in `retiredMuxPlaybackIds`, and a save that would leave the lesson
   `PAID` and carrying one of them answers 400 with a message the editor shows. Set the lesson back
   to `FREE` and the id is accepted again; a `video.asset.ready` accepted for a `PAID` lesson also
@@ -1551,7 +1553,8 @@ unset throughout and a non-loopback `DATABASE_URL` so every deployment check was
 `pnpm test` runs everything: vitest in `apps/api`, `packages/shared` and `apps/diaz-ondemand-web`,
 and Jest with the `jest-expo` preset in `apps/mobile`, because vitest does not carry React Native's
 transform. The remaining workspaces still have no runner at all. The web suite covers
-`middleware.ts`, the Next and Tailwind configs and helpers in `lib/`, and no pages. For `middleware.ts`: with the coming-soon
+`middleware.ts`, the Next and Tailwind configs, helpers in `lib/`, and one page path: the lesson
+editor when the reload after a save fails. For `middleware.ts`: with the coming-soon
 wall on, every path but `/` must redirect there rather than answer 500, which it did while the
 redirect was a `Response.redirect` whose headers Clerk could not append to. The mobile suite is deliberately small, nine
 tests. Six are from the sign-in entry in "Security Invariants": an unknown address

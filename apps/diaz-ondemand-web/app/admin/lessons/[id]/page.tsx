@@ -80,6 +80,11 @@ const PAID_CLEAR_REMEDY_RESET_SOURCE =
   'dashboard. Otherwise re-create it in Mux with a signed-only playback policy and save the ' +
   'new asset ID.';
 
+/** What both lesson PATCH routes answer: the stored row, with its tags not mapped to a curriculum. */
+type SavedLesson = Omit<AdminLessonSummary, 'curriculum'> & {
+  muxPlaybackIdClearedForPaidAccess?: boolean;
+};
+
 type LessonEditorForm = {
   title: string;
   description: string;
@@ -121,6 +126,18 @@ function outgoingVideoIdentifiers(
   };
 }
 
+function findLessonContext(programs: AdminProgramWithContentDto[], lessonId: string) {
+  for (const program of programs) {
+    for (const course of program.courses) {
+      const lesson = course.lessons.find((entry) => entry.id === lessonId);
+      if (lesson) {
+        return { lesson, course, program };
+      }
+    }
+  }
+  return null;
+}
+
 export default function AdminLessonDetailPage() {
   const params = useParams<{ id: string }>();
   const lessonId = params.id;
@@ -139,6 +156,8 @@ export default function AdminLessonDetailPage() {
   const curriculumSkillInputId = 'curriculum-skill';
   const curriculumLevelInputId = 'curriculum-level';
   const [programs, setPrograms] = useState<AdminProgramWithContentDto[] | null>(null);
+  const latestPrograms = useRef<AdminProgramWithContentDto[] | null>(null);
+  const latestLoad = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   // A save is not instant and the form it was built from keeps accepting clicks
@@ -161,21 +180,10 @@ export default function AdminLessonDetailPage() {
     curriculum: createDefaultCurriculum('bjj'),
   });
 
-  const lessonContext = useMemo(() => {
-    if (programs === null) {
-      return undefined;
-    }
-
-    for (const program of programs) {
-      for (const course of program.courses) {
-        const found = course.lessons.find((entry) => entry.id === lessonId);
-        if (found) {
-          return { lesson: found, course, program };
-        }
-      }
-    }
-    return null;
-  }, [lessonId, programs]);
+  const lessonContext = useMemo(
+    () => (programs === null ? undefined : findLessonContext(programs, lessonId)),
+    [lessonId, programs],
+  );
   const lesson = lessonContext?.lesson;
   const program = lessonContext?.program;
   // Derived from the saved row, not from the form: the point is to show which
@@ -186,18 +194,38 @@ export default function AdminLessonDetailPage() {
     lesson,
   );
 
+  const replacePrograms = useCallback(
+    (next: AdminProgramWithContentDto[]) => {
+      const held = latestPrograms.current && findLessonContext(latestPrograms.current, lessonId);
+      const replacement = findLessonContext(next, lessonId);
+      latestPrograms.current = next;
+      setPrograms(next);
+      if (held && replacement) {
+        const adopted = lessonEditorFieldsAfterRowChange(held.lesson, replacement.lesson);
+        setForm((prev) => ({ ...prev, ...adopted }));
+      }
+    },
+    [lessonId],
+  );
+
   const load = async () => {
+    // A reload answers with the rows as they were when it was asked. If a save or a
+    // poll has replaced them since, or a later reload was asked, that answer is the
+    // older one and changes neither the rows nor the banner.
+    const asked = ++latestLoad.current;
+    const heldWhenAsked = latestPrograms.current;
     try {
       const data = await apiFetch<AdminProgramWithContentDto[]>('/admin/programs');
-      setPrograms(data);
+      if (asked !== latestLoad.current || latestPrograms.current !== heldWhenAsked) return;
+      replacePrograms(data);
       setLoadError(null);
     } catch (requestError) {
+      if (asked !== latestLoad.current) return;
       setLoadError(
         requestError instanceof Error
           ? `Lesson editor could not be loaded right now. ${requestError.message}`
           : 'Lesson editor could not be loaded right now.',
       );
-      setPrograms([]);
     }
   };
 
@@ -229,30 +257,28 @@ export default function AdminLessonDetailPage() {
   }, [lesson, program]);
 
   /**
-   * A row the Mux webhooks changed while this page was open, handed over by the
-   * upload control's polling. The catalogue copy is updated in place so every
-   * badge reads the new row, and the form adopts what the webhook changed, for
-   * the reason `lessonEditorFieldsAfterRowChange` gives: until it does, a Save
+   * A row newer than the held one: changed by the Mux webhooks while this page
+   * was open and handed over by the upload control's polling or the read before a
+   * save, or answered by this page's own save or publish. The catalogue copy is
+   * updated in place so every badge reads the new row, and the form adopts what
+   * changed, for the reason `lessonEditorFieldsAfterRowChange` gives: until it does, a Save
    * would PATCH the asset id the webhook just bound straight back off the row,
    * and put a typed-in planned length back over the duration Mux measured.
    */
   const applyLessonRow = useCallback(
     (next: AdminLessonSummary) => {
-      setPrograms((current) =>
-        current
-          ? current.map((entry) => ({
-              ...entry,
-              courses: entry.courses.map((course) => ({
-                ...course,
-                lessons: course.lessons.map((item) => (item.id === next.id ? next : item)),
-              })),
-            }))
-          : current,
+      if (!latestPrograms.current) return;
+      replacePrograms(
+        latestPrograms.current.map((entry) => ({
+          ...entry,
+          courses: entry.courses.map((course) => ({
+            ...course,
+            lessons: course.lessons.map((item) => (item.id === next.id ? next : item)),
+          })),
+        })),
       );
-      const adopted = lessonEditorFieldsAfterRowChange(lesson ?? next, next);
-      setForm((prev) => ({ ...prev, ...adopted }));
     },
-    [lesson],
+    [replacePrograms],
   );
 
   const onSave = async (event: FormEvent) => {
@@ -298,14 +324,7 @@ export default function AdminLessonDetailPage() {
         return;
       }
 
-      const saved = await apiFetch<{
-        muxPlaybackIdClearedForPaidAccess?: boolean;
-        accessLevel: AccessLevel;
-        videoProvider: VideoProvider;
-        muxAssetId: string | null;
-        muxPlaybackId: string | null;
-        youtubeVideoId: string | null;
-      }>(`/admin/lessons/${lessonId}`, {
+      const saved = await apiFetch<SavedLesson>(`/admin/lessons/${lessonId}`, {
         method: 'PATCH',
         body: JSON.stringify({
           title: current.title,
@@ -342,12 +361,15 @@ export default function AdminLessonDetailPage() {
           : 'Lesson saved.',
       );
       // Adopt the row the API answered, before `load()` is even started. The
-      // effect below repopulates this form from `/admin/programs`, and until that
+      // reload reconciles this form with `/admin/programs`, and until that
       // round trip lands the form still holds the playback ID this save just
       // retired - so the reload is far too late to be the only thing that
-      // reconciles them. The rule lives in `@diaz/shared` so it can be tested;
-      // this app's tests cover no pages.
+      // reconciles them. The rule lives in `@diaz/shared`, where it is tested.
       setForm((prev) => ({ ...prev, ...lessonEditorFieldsAfterSave(saved) }));
+      // The form outlives a failed reload, so the row it is compared against has
+      // to be the saved one. Against the old row, the next save would read this
+      // save as a change made behind the form and undo the operator's next edit.
+      applyLessonRow({ ...saved, curriculum: current.curriculum });
       await load();
     } catch (requestError) {
       setStatus(
@@ -362,15 +384,18 @@ export default function AdminLessonDetailPage() {
 
   const togglePublish = async () => {
     if (!lesson) return;
-    await apiFetch(`/admin/lessons/${lesson.id}/publish`, {
+    const saved = await apiFetch<SavedLesson>(`/admin/lessons/${lesson.id}/publish`, {
       method: 'PATCH',
       body: JSON.stringify({ isPublished: !lesson.isPublished }),
     });
     setStatus(lesson.isPublished ? 'Lesson moved to draft.' : 'Lesson published.');
+    applyLessonRow({ ...saved, curriculum: lesson.curriculum });
     await load();
   };
 
-  if (loadError) {
+  // Only a first load that fails has nothing to show. A failed reload is
+  // reported beside the form instead, which still holds the save status.
+  if (loadError && programs === null) {
     return (
       <AppShell>
         <EmptyState description={loadError} title="Lesson editor unavailable" />
@@ -615,6 +640,19 @@ export default function AdminLessonDetailPage() {
               Preview lesson
             </ButtonLink>
           </CardActions>
+          {loadError ? (
+            <div
+              className="flex flex-col items-start gap-300 rounded-200 border border-border-critical bg-surface-critical-faint p-400"
+              role="alert"
+            >
+              <p className="text-body-200 text-foreground-critical">
+                This page could not be refreshed, so it may be out of date.
+              </p>
+              <Button onClick={() => void load()} size="sm" variant="secondary">
+                Try again
+              </Button>
+            </div>
+          ) : null}
           {status ? (
             <p aria-live="polite" className="text-body-200 text-foreground-success">
               {status}

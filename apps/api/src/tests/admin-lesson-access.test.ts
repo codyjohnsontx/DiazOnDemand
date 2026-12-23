@@ -253,8 +253,8 @@ describe('AdminService.updateLesson', () => {
  * Between the PATCH answering and the editor reloading, the form can still hold
  * the playback id the save just retired. The API refuses that id on its own;
  * `lessonEditorFieldsAfterSave` is what keeps the editor from sending it, so the
- * operator is not told a save failed over an id they never typed. The web app
- * has no tests of its pages, so this is where the two halves are driven together.
+ * operator is not told a save failed over an id they never typed. The web app's
+ * page test mocks the API, so this is where the two halves are driven together.
  */
 describe('a second save before the editor reloads', () => {
   /** `prisma.lesson.update` semantics: an undefined field leaves the column alone. */
