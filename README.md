@@ -407,7 +407,8 @@ webhook changed from every polled or reloaded row (`lessonEditorFieldsAfterRowCh
 `durationSeconds` included, and re-reads the row the same way right before every Save - a Save
 that resent the form would otherwise blank the asset id the webhook just bound, or put a
 typed-in planned length back over the real one, and an unchanged stored value is never adopted
-because that would revert an unsaved edit. The upload control is withheld while the form's access
+because that would revert an unsaved edit. A reload that answers after a newer row has replaced the
+one it started from is ignored. The upload control is withheld while the form's access
 level differs from the saved one, because the upload's playback policy comes from the saved tier.
 Saving a lesson as a YouTube lesson clears both upload columns on the server, so a switch away
 from Mux cannot leave a working YouTube video badged as uploading or failed. Uploads that never send a file (the tab was
