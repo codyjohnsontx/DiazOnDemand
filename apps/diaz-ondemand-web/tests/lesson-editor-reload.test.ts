@@ -30,6 +30,9 @@ let catalogueFails: boolean;
 let root: Root;
 let container: HTMLElement;
 
+const catalogue = () => [
+  { id: 'program-1', discipline: 'BJJ', courses: [{ id: 'course-1', lessons: [row] }] },
+];
 const text = () => container.textContent ?? '';
 const alertText = () => container.querySelector('[role="alert"]')?.textContent ?? null;
 const accessLevel = () => container.querySelector<HTMLSelectElement>('#lesson-access-level')!;
@@ -60,9 +63,7 @@ beforeEach(async () => {
   apiFetch.mockReset().mockImplementation(async (path: string, init?: RequestInit) => {
     if (path === '/admin/programs') {
       if (catalogueFails) throw new TypeError('Failed to fetch');
-      return [
-        { id: 'program-1', discipline: 'BJJ', courses: [{ id: 'course-1', lessons: [row] }] },
-      ];
+      return catalogue();
     }
     if (init?.method !== 'PATCH') return row;
 
@@ -130,6 +131,25 @@ describe('lesson editor when the reload after a save fails', () => {
       muxPlaybackId: 'playback-2',
       durationSeconds: 95,
     });
+  });
+
+  it('ignores a reload that answers after a newer save', async () => {
+    await open();
+    catalogueFails = true;
+    await click('Publish lesson');
+    catalogueFails = false;
+    let answerRetry = () => {};
+    const beforeSave = catalogue();
+    apiFetch.mockImplementationOnce(
+      () => new Promise((resolve) => (answerRetry = () => resolve(beforeSave))),
+    );
+    await click('Try again');
+    await chooseAccessLevel('PAID');
+    await click('Save lesson');
+    await act(async () => answerRetry());
+
+    expect(accessLevel().value).toBe('PAID');
+    expect(container.querySelector<HTMLInputElement>('#mux-playback-id')!.value).toBe('');
   });
 
   it('sends an access level changed back after the failed reload', async () => {

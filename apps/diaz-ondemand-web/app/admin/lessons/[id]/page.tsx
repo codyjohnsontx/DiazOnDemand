@@ -208,9 +208,12 @@ export default function AdminLessonDetailPage() {
   );
 
   const load = async () => {
+    // A reload answers with the rows as they were when it was asked. If a save, a
+    // poll or another reload has replaced them since, that answer is the older one.
+    const heldWhenAsked = latestPrograms.current;
     try {
       const data = await apiFetch<AdminProgramWithContentDto[]>('/admin/programs');
-      replacePrograms(data);
+      if (latestPrograms.current === heldWhenAsked) replacePrograms(data);
       setLoadError(null);
     } catch (requestError) {
       setLoadError(
