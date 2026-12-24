@@ -1,10 +1,17 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { Discipline, getDisciplineLabel, type ProgramWithContentDto } from '@diaz/shared';
+import {
+  Discipline,
+  getDisciplineLabel,
+  type CourseDto,
+  type ProgramDto,
+  type ProgramWithContentDto,
+} from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
 import { EmptyState } from '@/components/empty-state';
+import { ReloadFailedNotice } from '@/components/reload-failed-notice';
 import { SectionHeader } from '@/components/section-header';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -12,12 +19,31 @@ import { Card, CardActions } from '@/components/ui/card';
 import { Checkbox, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { List, ListRow } from '@/components/ui/list';
 import { useApiClient } from '@/lib/api-client';
+import { messageFrom } from '@/lib/api-shared';
+import { useAdminData } from '@/lib/use-admin-data';
+
+/** What the program routes answer: the stored row, without its courses. */
+type SavedProgram = Omit<ProgramDto, 'courses'>;
+
+function draftFrom(program: ProgramWithContentDto) {
+  return {
+    title: program.title,
+    description: program.description ?? '',
+    discipline: program.discipline,
+    isFeaturedDemo: program.isFeaturedDemo,
+  };
+}
 
 export default function AdminProgramDetailPage() {
   const params = useParams<{ id: string }>();
   const programId = params.id;
   const apiFetch = useApiClient();
-  const [programs, setPrograms] = useState<ProgramWithContentDto[]>([]);
+  const {
+    data: programs,
+    loadError,
+    load,
+    patch,
+  } = useAdminData<ProgramWithContentDto[]>('/admin/programs');
   const [newCourseTitle, setNewCourseTitle] = useState('');
   const [draft, setDraft] = useState({
     title: '',
@@ -25,74 +51,119 @@ export default function AdminProgramDetailPage() {
     discipline: Discipline.BJJ,
     isFeaturedDemo: false,
   });
+  const storedDraft = useRef<typeof draft | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const program = useMemo(
-    () => programs.find((entry) => entry.id === programId) ?? null,
+    () => programs?.find((entry) => entry.id === programId) ?? null,
     [programId, programs],
   );
 
-  const load = async () => {
-    const data = await apiFetch<ProgramWithContentDto[]>('/admin/programs');
-    setPrograms(data);
-  };
-
-  useEffect(() => {
-    void load();
-    // Mount-only load, kept as-is: load is a new closure on every render, so listing it would
-    // re-run this effect after every render, and since load sets state that is an endless fetch loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
+  // The page outlives a failed reload, so a retry or another save can bring a new
+  // row while the form holds unsaved edits. Take only the fields that changed.
   useEffect(() => {
     if (!program) {
       return;
     }
 
-    setDraft({
-      title: program.title,
-      description: program.description ?? '',
-      discipline: program.discipline,
-      isFeaturedDemo: program.isFeaturedDemo,
-    });
+    const stored = draftFrom(program);
+    const held = storedDraft.current;
+    storedDraft.current = stored;
+    const changed = Object.entries(stored).filter(
+      ([field, value]) => value !== held?.[field as keyof typeof stored],
+    );
+    setDraft((prev) => ({ ...prev, ...Object.fromEntries(changed) }));
   }, [program]);
 
-  const createCourse = async (event: FormEvent) => {
-    event.preventDefault();
-    await apiFetch('/admin/courses', {
-      method: 'POST',
-      body: JSON.stringify({
-        programId,
-        title: newCourseTitle,
-        description: '',
-        orderIndex: (program?.courses.length ?? 0) + 1,
-        isPublished: false,
-      }),
-    });
-    setNewCourseTitle('');
-    setStatus('Course created.');
+  const patchProgram = (change: (held: ProgramWithContentDto) => ProgramWithContentDto) =>
+    patch((held) => held.map((entry) => (entry.id === programId ? change(entry) : entry)));
+
+  /** Runs one save and reports it. A refusal is reported in place of the last message. */
+  const attempt = async (save: () => Promise<string>, failed: string) => {
+    setActionError(null);
+    setStatus(null);
+
+    try {
+      setStatus(await save());
+    } catch (requestError) {
+      setActionError(messageFrom(requestError, failed));
+      return;
+    }
+
     await load();
   };
 
-  const saveProgram = async (event: FormEvent) => {
+  const createCourse = (event: FormEvent) => {
     event.preventDefault();
-    await apiFetch(`/admin/programs/${programId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(draft),
-    });
-    setStatus('Program details saved.');
-    await load();
+    return attempt(async () => {
+      const created = await apiFetch<CourseDto>('/admin/courses', {
+        method: 'POST',
+        body: JSON.stringify({
+          programId,
+          title: newCourseTitle,
+          description: '',
+          orderIndex: (program?.courses.length ?? 0) + 1,
+          isPublished: false,
+        }),
+      });
+      setNewCourseTitle('');
+      patchProgram((held) => ({
+        ...held,
+        courses: [...held.courses, { ...created, lessons: [] }],
+      }));
+      return 'Course created.';
+    }, 'Course could not be created.');
+  };
+
+  const saveProgram = (event: FormEvent) => {
+    event.preventDefault();
+    return attempt(async () => {
+      const saved = await apiFetch<SavedProgram>(`/admin/programs/${programId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(draft),
+      });
+      patchProgram((held) => ({ ...held, ...saved }));
+      return 'Program details saved.';
+    }, 'Program could not be saved.');
   };
 
   const togglePublish = async () => {
     if (!program) return;
-    await apiFetch(`/admin/programs/${program.id}/publish`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isPublished: !program.isPublished }),
-    });
-    setStatus(program.isPublished ? 'Program moved to draft.' : 'Program published.');
-    await load();
+    await attempt(
+      async () => {
+        const saved = await apiFetch<SavedProgram>(`/admin/programs/${program.id}/publish`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isPublished: !program.isPublished }),
+        });
+        patchProgram((held) => ({ ...held, ...saved }));
+        return program.isPublished ? 'Program moved to draft.' : 'Program published.';
+      },
+      program.isPublished
+        ? 'Program could not be moved to draft.'
+        : 'Program could not be published.',
+    );
   };
+
+  // Only a first load that fails has nothing to show.
+  if (loadError && programs === null) {
+    return (
+      <AppShell>
+        <EmptyState
+          description="This program could not be loaded right now."
+          title="Program unavailable"
+        />
+      </AppShell>
+    );
+  }
+
+  if (programs === null) {
+    return (
+      <AppShell>
+        <p className="text-body-200 text-foreground-faint">Loading program...</p>
+      </AppShell>
+    );
+  }
 
   if (!program) {
     return (
@@ -176,6 +247,17 @@ export default function AdminProgramDetailPage() {
                 {program.isPublished ? 'Move to draft' : 'Publish program'}
               </Button>
             </CardActions>
+            {loadError ? <ReloadFailedNotice onRetry={() => void load()} /> : null}
+            {actionError ? (
+              <p
+                aria-atomic="true"
+                aria-live="assertive"
+                className="text-body-200 text-foreground-critical"
+                role="alert"
+              >
+                {actionError}
+              </p>
+            ) : null}
             {status ? (
               <p aria-live="polite" className="text-body-200 text-foreground-success">
                 {status}

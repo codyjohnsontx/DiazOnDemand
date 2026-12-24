@@ -35,6 +35,7 @@ import { AppShell } from '@/components/app-shell';
 import { EmptyState } from '@/components/empty-state';
 import { LessonVideoStateBadge } from '@/components/lesson-video-state';
 import { LessonVideoUpload } from '@/components/lesson-video-upload';
+import { ReloadFailedNotice } from '@/components/reload-failed-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
@@ -640,19 +641,7 @@ export default function AdminLessonDetailPage() {
               Preview lesson
             </ButtonLink>
           </CardActions>
-          {loadError ? (
-            <div
-              className="flex flex-col items-start gap-300 rounded-200 border border-border-critical bg-surface-critical-faint p-400"
-              role="alert"
-            >
-              <p className="text-body-200 text-foreground-critical">
-                This page could not be refreshed, so it may be out of date.
-              </p>
-              <Button onClick={() => void load()} size="sm" variant="secondary">
-                Try again
-              </Button>
-            </div>
-          ) : null}
+          {loadError ? <ReloadFailedNotice onRetry={() => void load()} /> : null}
           {status ? (
             <p aria-live="polite" className="text-body-200 text-foreground-success">
               {status}
