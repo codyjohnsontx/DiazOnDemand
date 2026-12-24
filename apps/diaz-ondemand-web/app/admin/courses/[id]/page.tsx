@@ -147,26 +147,33 @@ export default function AdminCourseDetailPage() {
       return;
     }
 
-    const saveOrder = async (id: string, orderIndex: number) => {
-      await apiFetch(`/admin/lessons/${id}`, {
+    const saveOrder = (id: string, orderIndex: number) =>
+      apiFetch(`/admin/lessons/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({ orderIndex }),
       });
-      patchCourse((held) => ({
-        ...held,
-        lessons: held.lessons.map((entry) => (entry.id === id ? { ...entry, orderIndex } : entry)),
-      }));
-    };
 
     await attempt(async () => {
       // Two saves, and one can be refused after the other went through. Wait for
-      // both, so the list shows the order that was actually stored.
+      // both, and keep the held order unless both were stored, so moving the
+      // lesson again sends the whole swap.
       const results = await Promise.allSettled([
         saveOrder(moved.id, target.orderIndex),
         saveOrder(target.id, moved.orderIndex),
       ]);
       const refused = results.find((result) => result.status === 'rejected');
       if (refused) throw refused.reason;
+      const swapped = new Map([
+        [moved.id, target.orderIndex],
+        [target.id, moved.orderIndex],
+      ]);
+      patchCourse((held) => ({
+        ...held,
+        lessons: held.lessons.map((entry) => ({
+          ...entry,
+          orderIndex: swapped.get(entry.id) ?? entry.orderIndex,
+        })),
+      }));
       return 'Lesson order updated.';
     }, 'Lesson order could not be updated.');
   };

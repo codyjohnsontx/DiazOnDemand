@@ -262,6 +262,33 @@ describe('course detail', () => {
     expect(lessonOrder()).toEqual(['Breaking', 'Posture']);
   });
 
+  it.each(['lesson-1', 'lesson-2'])(
+    'sends the whole swap again after only the save of %s was refused',
+    async (refusedId) => {
+      const stored: Record<string, unknown> = { 'lesson-1': 1, 'lesson-2': 2 };
+      const store = async (path: string, body: Record<string, unknown>) => {
+        stored[path.split('/').pop()!] = body.orderIndex;
+        return body;
+      };
+      save = (path, body) =>
+        path.endsWith(refusedId) ? refuse(500, 'Try later')() : store(path, body);
+      await open(AdminCourseDetailPage, 'course-1');
+      reload = failToFetch;
+      await click('Down');
+
+      expect(alerts()).toEqual(['Try later']);
+      expect(text()).not.toContain('Lesson order updated.');
+      expect(lessonOrder()).toEqual(['Posture', 'Breaking']);
+
+      save = store;
+      await click('Down');
+
+      expect(stored).toEqual({ 'lesson-1': 2, 'lesson-2': 1 });
+      expect(text()).toContain('Lesson order updated.');
+      expect(lessonOrder()).toEqual(['Breaking', 'Posture']);
+    },
+  );
+
   it('shows the refusal beside the notice, and keeps the typed title', async () => {
     await open(AdminCourseDetailPage, 'course-1');
     reload = failToFetch;
