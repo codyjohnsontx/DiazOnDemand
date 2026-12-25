@@ -889,7 +889,7 @@ transport and never bypasses the signature check.
 
 `apps/diaz-ondemand-web` pins `next` exactly. `AGENTS.md` carries the rule; this section carries
 the evidence, so the next person moving the pin can re-derive it instead of guessing. **Current
-pin: 15.5.29.** `eslint-config-next`, which `next lint` loads through
+pin: 15.5.29.** `eslint-config-next`, which `pnpm lint` loads through
 `apps/diaz-ondemand-web/.eslintrc.cjs`, is pinned to the same exact version and moves with it.
 `react` and `react-dom` are pinned to **19.0.9**, for the Clerk peer range in the table below.
 
@@ -951,8 +951,8 @@ path, and a signed-out request for each is gated.
 Next.js supports 16.x (Active LTS) and 15.5 (Maintenance LTS), with 15.x security releases
 through 2027-01-31, and every 2026 fix landed on 15.5.x only. 15.5.29 is therefore a resting place
 until then, not after: the move to 16 is planned separately before that date. It is not a drop-in
-change - 16 fails `next build` with this app's custom webpack config, removes `next lint`, and
-deprecates `middleware.ts`.
+change - 16 fails `next build` with this app's custom webpack config and deprecates
+`middleware.ts`.
 
 Clerk compatibility does not block either move: `@clerk/nextjs` 6.39.10 asks
 `^13.5.7 || ^14.2.25 || ^15.2.3 || ^16` of `next`. Re-check against the installed package rather
@@ -1546,8 +1546,10 @@ unset throughout and a non-loopback `DATABASE_URL` so every deployment check was
 `pnpm test` runs everything: vitest in `apps/api`, `packages/shared` and `apps/diaz-ondemand-web`,
 and Jest with the `jest-expo` preset in `apps/mobile`, because vitest does not carry React Native's
 transform. The remaining workspaces still have no runner at all. The web suite covers
-`lib/member-access.ts` and `middleware.ts`, and no pages. For `middleware.ts`: with the coming-soon
-wall on, every path but `/` must redirect there rather than answer 500, which it did while the
+`middleware.ts`, the security headers in `next.config.ts`, the design tokens, helpers in `lib/`, and
+three notes staff see on the admin lesson pages: the playback-ID clear warning, the
+awaiting-playback note and the paid YouTube note. For `middleware.ts`: with the coming-soon wall on, every path but `/`
+must redirect there rather than answer 500, which it did while the
 redirect was a `Response.redirect` whose headers Clerk could not append to. The mobile suite is deliberately small, nine
 tests. Six are from the sign-in entry in "Security Invariants": an unknown address
 reaching the same screen a member reaches, the one deliberate asymmetry for a failure the

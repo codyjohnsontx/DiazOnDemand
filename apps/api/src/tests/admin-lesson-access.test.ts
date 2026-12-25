@@ -257,7 +257,7 @@ describe('AdminService.updateLesson', () => {
  * the row distinguishes an operator legitimately pasting a rotated id from a
  * stale form resending a retired one. The fix is for the editor to believe the
  * answer it was given, and `lessonEditorFieldsAfterSave` is that rule. The web
- * app has no test runner, so this is where the two halves can be driven
+ * app's page tests never save, so this is where the two halves are driven
  * together.
  */
 describe('a second save before the editor reloads', () => {
