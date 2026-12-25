@@ -25,10 +25,13 @@ export function withLessonVideoLock<T>(
   });
 }
 
-/** Whether a save can change which lessons share a video, or publishes one. */
+/**
+ * Whether a save can change which lessons share a video, or publishes one. Only
+ * a plain `false` counts as not publishing, so any other spelling is checked.
+ */
 export function affectsSharedVideo(data: Prisma.LessonUpdateInput): boolean {
   return (
-    data.isPublished === true ||
+    (data.isPublished !== undefined && data.isPublished !== false) ||
     [
       data.accessLevel,
       data.videoProvider,

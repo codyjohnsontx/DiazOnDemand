@@ -946,7 +946,11 @@ describe.skipIf(!prismaClient)('Mux ingestion (database-backed)', () => {
           save(AccessLevel.PAID, video),
         ]);
 
-        expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+        const refused = results.filter((result) => result.status === 'rejected');
+        expect(refused).toHaveLength(1);
+        expect(refused[0]!.reason).toBeInstanceOf(BadRequestException);
+        expect([PREMIUM_REFUSAL, FREE_REFUSAL]).toContain(refused[0]!.reason.message);
+        expect(await prismaClient!.lesson.count({ where: video })).toBe(1);
       }
     });
 
@@ -973,6 +977,9 @@ describe.skipIf(!prismaClient)('Mux ingestion (database-backed)', () => {
       });
 
       await expect(admin.updateLesson(id, { isPublished: true })).rejects.toThrow(FREE_REFUSAL);
+      await expect(admin.updateLesson(id, { isPublished: { set: true } })).rejects.toThrow(
+        FREE_REFUSAL,
+      );
       await expect(admin.updateLesson(id, { orderIndex: 3 })).resolves.toBeDefined();
       await expect(admin.updateLesson(id, { isPublished: false })).resolves.toBeDefined();
     });
