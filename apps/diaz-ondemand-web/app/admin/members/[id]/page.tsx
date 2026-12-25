@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api-client';
-import { ApiError } from '@/lib/api-shared';
+import { ApiError, messageFrom } from '@/lib/api-shared';
 import {
   describeAccess,
   describeAuditAction,
@@ -19,22 +19,6 @@ import {
   endOfDayIso,
   formatDate,
 } from '@/lib/member-access';
-
-/** The API's own refusal, which names the rule, or a generic line when it gave none. */
-function messageFrom(error: unknown, fallback: string) {
-  if (error instanceof ApiError) {
-    try {
-      const body = JSON.parse(error.detail) as { message?: unknown };
-      if (typeof body.message === 'string') {
-        return body.message;
-      }
-    } catch {
-      // Not JSON; fall through to the generic line.
-    }
-  }
-
-  return fallback;
-}
 
 /** Which access change is open for confirmation; the page opens one at a time. */
 type Confirming = { open: boolean; onOpen: () => void; onClose: () => void };
