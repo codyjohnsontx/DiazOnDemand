@@ -363,15 +363,10 @@ export default function AdminLessonDetailPage() {
 
   const togglePublish = async () => {
     if (!lesson) return;
-    try {
-      await apiFetch(`/admin/lessons/${lesson.id}/publish`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isPublished: !lesson.isPublished }),
-      });
-    } catch (requestError) {
-      setStatus(`Lesson could not be updated. ${messageFrom(requestError, 'Try again.')}`);
-      return;
-    }
+    await apiFetch(`/admin/lessons/${lesson.id}/publish`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isPublished: !lesson.isPublished }),
+    });
     setStatus(lesson.isPublished ? 'Lesson moved to draft.' : 'Lesson published.');
     await load();
   };
@@ -614,7 +609,16 @@ export default function AdminLessonDetailPage() {
             <Button disabled={saving} type="submit" variant="primary">
               {saving ? 'Saving...' : 'Save lesson'}
             </Button>
-            <Button onClick={togglePublish} variant="secondary">
+            <Button
+              onClick={() =>
+                togglePublish().catch((requestError) =>
+                  setStatus(
+                    `Lesson could not be updated. ${messageFrom(requestError, 'Try again.')}`,
+                  ),
+                )
+              }
+              variant="secondary"
+            >
               {lesson.isPublished ? 'Move to draft' : 'Publish lesson'}
             </Button>
             <ButtonLink href={`/lesson/${lesson.id}`} variant="ghost">
