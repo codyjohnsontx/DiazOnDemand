@@ -813,12 +813,13 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   the same id, there is no signed variant to rotate to, and clearing it would break a working
   lesson while retiring nothing. That remedy is in YouTube Studio, and the editor says so beside
   the field.
-- **A `PAID` and a `FREE` lesson never hold the same video.** `POST /admin/lessons` and both admin
-  lesson PATCH routes answer 400 when the save would leave the two sharing a Mux asset id, a Mux
-  playback id or a YouTube video id, and the message names the other lesson. Every `FREE` lesson
-  counts, drafts included. The check and the write share one transaction under an advisory lock -
-  see `apps/api/src/admin/shared-lesson-video.ts`. It covers admin saves only: the Mux webhook and
-  the seed do not go through it.
+- **An admin save cannot put the same video on a `PAID` and a `FREE` lesson.** `POST /admin/lessons`
+  and both admin lesson PATCH routes answer 400 when a save that sets the access level or a video
+  field, or publishes the lesson, would leave the two sharing a Mux asset id, a Mux playback id or a
+  YouTube video id. The message names the other lesson. Every `FREE` lesson counts, drafts included.
+  The check and the write share one transaction under an advisory lock - see
+  `apps/api/src/admin/shared-lesson-video.ts`. It covers admin saves only: the Mux webhook and the
+  seed do not go through it.
 - `POST /webhooks/mux` verifies the `mux-signature` HMAC (rejecting timestamps older than
   300s) and, on `video.asset.ready`, writes `muxPlaybackId`, `durationSeconds` and
   `videoProvider` onto the lesson whose `muxAssetId` matches. Set `muxAssetId` in the admin
@@ -1581,7 +1582,9 @@ invisible to a mocked client:
   `video.upload.asset_created`, the two upload failures, `video.asset.errored`, a ready event that
   overtakes the binding, and a replacement over a playing lesson - because the binding sets MUX on
   a row that may have been NONE and the replacement clears a playback id in the same write that
-  sets the asset id. `mux-direct-upload.test.ts` is the mocked half: what the API asks Mux for.
+  sets the asset id. It also covers the refusal of a video shared by a premium and a free lesson,
+  which has to roll the write back and takes a Postgres advisory lock.
+  `mux-direct-upload.test.ts` is the mocked half: what the API asks Mux for.
 - `apps/api/src/tests/journal.db.test.ts` - the Trends threshold is a distinct-member count in raw
   SQL, and a member's delete reaching the staff views or an account removal reaching the journal
   are cascades. It also drives the Clerk `user.deleted` handler, which must delete that member's
