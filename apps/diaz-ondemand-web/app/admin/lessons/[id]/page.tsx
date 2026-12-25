@@ -40,6 +40,7 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api-client';
+import { messageFrom } from '@/lib/api-shared';
 
 // What forces the clear is stated flatly, because it holds either way: nothing
 // on the lesson records the asset's playback policy. The two things that would
@@ -352,7 +353,7 @@ export default function AdminLessonDetailPage() {
     } catch (requestError) {
       setStatus(
         requestError instanceof Error
-          ? `Lesson could not be saved. ${requestError.message}`
+          ? `Lesson could not be saved. ${messageFrom(requestError, requestError.message)}`
           : 'Lesson could not be saved.',
       );
     } finally {
@@ -362,10 +363,15 @@ export default function AdminLessonDetailPage() {
 
   const togglePublish = async () => {
     if (!lesson) return;
-    await apiFetch(`/admin/lessons/${lesson.id}/publish`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isPublished: !lesson.isPublished }),
-    });
+    try {
+      await apiFetch(`/admin/lessons/${lesson.id}/publish`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isPublished: !lesson.isPublished }),
+      });
+    } catch (requestError) {
+      setStatus(`Lesson could not be updated. ${messageFrom(requestError, 'Try again.')}`);
+      return;
+    }
     setStatus(lesson.isPublished ? 'Lesson moved to draft.' : 'Lesson published.');
     await load();
   };

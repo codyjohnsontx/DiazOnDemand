@@ -10,6 +10,22 @@ export class ApiError extends Error {
   }
 }
 
+/** The API's own refusal, which names the rule, or a generic line when it gave none. */
+export function messageFrom(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    try {
+      const body = JSON.parse(error.detail) as { message?: unknown };
+      if (typeof body.message === 'string') {
+        return body.message;
+      }
+    } catch {
+      // Not JSON; fall through to the generic line.
+    }
+  }
+
+  return fallback;
+}
+
 type ApiRequestOptions = RequestInit & {
   token?: string | null;
 };

@@ -9,6 +9,11 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mapAdminLessonSummary } from '../content/lesson-presentation.js';
 import { MuxDirectUploadService } from '../mux/mux-direct-upload.service.js';
+import {
+  affectsSharedVideo,
+  refuseVideoSharedAcrossAccess,
+  withLessonVideoLock,
+} from './shared-lesson-video.js';
 
 /** The stored fields a paid-access transition has to reason about. */
 type LessonVideoRow = {
@@ -201,7 +206,11 @@ export class AdminService {
   }
 
   async createLesson(data: Prisma.LessonCreateInput, curriculum?: CurriculumMetadata | null) {
-    const lesson = await this.prisma.client.lesson.create({ data });
+    const lesson = await withLessonVideoLock(this.prisma.client, async (tx) => {
+      const created = await tx.lesson.create({ data });
+      await refuseVideoSharedAcrossAccess(tx, created);
+      return created;
+    });
     await this.syncLessonCurriculumTags(lesson.id, curriculum ?? null);
     return this.prisma.client.lesson.findUniqueOrThrow({
       where: { id: lesson.id },
@@ -218,14 +227,20 @@ export class AdminService {
     data: Prisma.LessonUpdateInput,
     curriculum?: CurriculumMetadata | null,
   ) {
-    const lesson = await this.prisma.client.lesson.findUnique({ where: { id } });
-    if (!lesson) {
-      throw new NotFoundException('Lesson not found');
-    }
-    const transition = planPaidAccessTransition(lesson, data);
-    const updated = await this.prisma.client.lesson.update({
-      where: { id },
-      data: planYouTubeUploadStateClear(lesson, transition.data),
+    const { transition, updated } = await withLessonVideoLock(this.prisma.client, async (tx) => {
+      const lesson = await tx.lesson.findUnique({ where: { id } });
+      if (!lesson) {
+        throw new NotFoundException('Lesson not found');
+      }
+      const transition = planPaidAccessTransition(lesson, data);
+      const updated = await tx.lesson.update({
+        where: { id },
+        data: planYouTubeUploadStateClear(lesson, transition.data),
+      });
+      if (affectsSharedVideo(data)) {
+        await refuseVideoSharedAcrossAccess(tx, updated);
+      }
+      return { transition, updated };
     });
     if (curriculum !== undefined) {
       await this.syncLessonCurriculumTags(id, curriculum);

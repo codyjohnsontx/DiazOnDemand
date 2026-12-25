@@ -813,6 +813,12 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   the same id, there is no signed variant to rotate to, and clearing it would break a working
   lesson while retiring nothing. That remedy is in YouTube Studio, and the editor says so beside
   the field.
+- **A `PAID` and a `FREE` lesson never hold the same video.** `POST /admin/lessons` and both admin
+  lesson PATCH routes answer 400 when the save would leave the two sharing a Mux asset id, a Mux
+  playback id or a YouTube video id, and the message names the other lesson. Every `FREE` lesson
+  counts, drafts included. The check and the write share one transaction under an advisory lock -
+  see `apps/api/src/admin/shared-lesson-video.ts`. It covers admin saves only: the Mux webhook and
+  the seed do not go through it.
 - `POST /webhooks/mux` verifies the `mux-signature` HMAC (rejecting timestamps older than
   300s) and, on `video.asset.ready`, writes `muxPlaybackId`, `durationSeconds` and
   `videoProvider` onto the lesson whose `muxAssetId` matches. Set `muxAssetId` in the admin

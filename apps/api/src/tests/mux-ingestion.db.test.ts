@@ -18,6 +18,7 @@
  * Without it the suite skips, except on CI where a skip would silently drop the
  * only coverage this constraint has.
  */
+import { BadRequestException } from '@nestjs/common';
 import { AccessLevel, PrismaClient, VideoProvider } from '@diaz/db';
 import { LessonVideoState, isAwaitingMuxPlayback, resolveLessonVideoState } from '@diaz/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -815,6 +816,165 @@ describe.skipIf(!prismaClient)('Mux ingestion (database-backed)', () => {
       await expect(
         service.handleMuxWebhook({ type: 'video.upload.errored', data: { id: 'unknown-upload' } }),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  /**
+   * A free lesson's video is public, so a premium and a free lesson never hold
+   * the same one. Database-backed because the refusal has to roll the write
+   * back, and because two saves at once are settled by a Postgres advisory lock.
+   */
+  describe('a video shared by a premium and a free lesson', () => {
+    const admin = new AdminService(prisma);
+    let videoCounter = 0;
+
+    const identifiers: Record<string, () => Record<string, unknown>> = {
+      'Mux playback ID': () => ({
+        videoProvider: VideoProvider.MUX,
+        muxPlaybackId: `sharedVideoPlaybackId${(videoCounter += 1)}`,
+      }),
+      'Mux asset ID': () => ({ videoProvider: VideoProvider.MUX, muxAssetId: nextAssetId() }),
+      'YouTube video ID': () => ({
+        videoProvider: VideoProvider.YOUTUBE,
+        youtubeVideoId: `shared-${String((videoCounter += 1)).padStart(4, '0')}`,
+      }),
+    };
+
+    async function save(
+      accessLevel: AccessLevel,
+      video: Record<string, unknown> = { videoProvider: VideoProvider.NONE },
+      isPublished = true,
+    ) {
+      const course = await createCourse();
+
+      return admin.createLesson({
+        title: 'mux-ingestion-test lesson',
+        accessLevel,
+        isPublished,
+        ...video,
+        course: { connect: { id: course.id } },
+      });
+    }
+
+    function stored(id: string) {
+      return prismaClient!.lesson.findUniqueOrThrow({ where: { id } });
+    }
+
+    const PREMIUM_REFUSAL =
+      'The free lesson "mux-ingestion-test lesson" (course "mux-ingestion-test course") uses this ' +
+      "video, and a free lesson's video is public. Choose a different video for this premium " +
+      'lesson, or change Access level to Free lesson.';
+    const FREE_REFUSAL =
+      'The premium lesson "mux-ingestion-test lesson" (course "mux-ingestion-test course") uses ' +
+      'this video, and saving it on a free lesson would make it public. Choose a different video ' +
+      'for this free lesson, or change Access level to Premium lesson.';
+
+    describe.each([
+      [AccessLevel.PAID, AccessLevel.FREE, PREMIUM_REFUSAL],
+      [AccessLevel.FREE, AccessLevel.PAID, FREE_REFUSAL],
+    ])('saving a %s lesson with the video of a %s one', (accessLevel, other, refusal) => {
+      it.each(Object.keys(identifiers))('is refused on create, by %s', async (kind) => {
+        const video = identifiers[kind]!();
+        await save(other, video);
+
+        const attempt = save(accessLevel, video);
+        await expect(attempt).rejects.toThrow(BadRequestException);
+        await expect(attempt).rejects.toThrow(refusal);
+        expect(await prismaClient!.lesson.count({ where: { accessLevel, ...video } })).toBe(0);
+      });
+
+      it.each(Object.keys(identifiers))('is refused on a video edit, by %s', async (kind) => {
+        const video = identifiers[kind]!();
+        await save(other, video);
+        const lesson = await save(accessLevel);
+
+        await expect(admin.updateLesson(lesson.id, video)).rejects.toThrow(refusal);
+        expect(await stored(lesson.id)).toMatchObject({
+          videoProvider: VideoProvider.NONE,
+          muxAssetId: null,
+          muxPlaybackId: null,
+          youtubeVideoId: null,
+        });
+      });
+
+      // The asset and YouTube ids stay on the row through an access change.
+      it.each(['Mux asset ID', 'YouTube video ID'])(
+        'is refused on an access level change, by %s',
+        async (kind) => {
+          const video = identifiers[kind]!();
+          await save(other, video);
+          const lesson = await save(other, video);
+
+          await expect(admin.updateLesson(lesson.id, { accessLevel })).rejects.toThrow(refusal);
+          expect((await stored(lesson.id)).accessLevel).toBe(other);
+        },
+      );
+
+      it('is refused when the other lesson is a draft', async () => {
+        const video = identifiers['Mux playback ID']!();
+        await save(other, video, false);
+
+        await expect(save(accessLevel, video)).rejects.toThrow(refusal);
+      });
+    });
+
+    it('is refused when a premium lesson holding a Mux playback ID becomes free', async () => {
+      const video = identifiers['Mux playback ID']!();
+      await save(AccessLevel.PAID, video);
+      const lesson = await save(AccessLevel.PAID, video);
+
+      await expect(
+        admin.updateLesson(lesson.id, { accessLevel: AccessLevel.FREE }),
+      ).rejects.toThrow(FREE_REFUSAL);
+    });
+
+    // The flip to premium clears the playback id, so nothing is shared after it.
+    it('lets a free lesson become premium when the save clears the shared playback ID', async () => {
+      const video = identifiers['Mux playback ID']!();
+      await save(AccessLevel.FREE, video);
+      const lesson = await save(AccessLevel.FREE, video);
+
+      const saved = await admin.updateLesson(lesson.id, { accessLevel: AccessLevel.PAID });
+      expect(saved).toMatchObject({ accessLevel: AccessLevel.PAID, muxPlaybackId: null });
+    });
+
+    it('saves only one of the two when both arrive at once', async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const video = identifiers['Mux playback ID']!();
+        const results = await Promise.allSettled([
+          save(AccessLevel.FREE, video),
+          save(AccessLevel.PAID, video),
+        ]);
+
+        expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      }
+    });
+
+    it('is allowed between lessons on the same access level', async () => {
+      for (const accessLevel of [AccessLevel.FREE, AccessLevel.PAID]) {
+        const video = identifiers['Mux playback ID']!();
+        const lesson = await save(accessLevel, video);
+        await save(accessLevel, video);
+
+        await expect(
+          admin.updateLesson(lesson.id, { accessLevel, ...video }),
+        ).resolves.toMatchObject(video);
+      }
+    });
+
+    // A pair stored by another writer: reordering or unpublishing either lesson
+    // changes nothing about the video, and publishing one does.
+    it('refuses publishing such a pair, not reordering or unpublishing it', async () => {
+      const video = identifiers['Mux playback ID']!();
+      await save(AccessLevel.PAID, video);
+      const course = await createCourse();
+      const { id } = await prismaClient!.lesson.create({
+        data: { courseId: course.id, title: 'mux-ingestion-test lesson', ...video },
+      });
+
+      await expect(admin.updateLesson(id, { isPublished: true })).rejects.toThrow(FREE_REFUSAL);
+      await expect(admin.updateLesson(id, { orderIndex: 3 })).resolves.toBeDefined();
+      await expect(admin.updateLesson(id, { isPublished: false })).resolves.toBeDefined();
     });
   });
 });

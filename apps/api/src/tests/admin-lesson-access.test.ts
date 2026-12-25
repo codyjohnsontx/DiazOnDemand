@@ -204,15 +204,16 @@ describe('transitions that must not clear anything', () => {
 describe('AdminService.updateLesson', () => {
   function adminService(lesson: Record<string, unknown>) {
     const update = vi.fn().mockResolvedValue({ id: 'lesson-1' });
-    const prisma = {
-      client: {
-        lesson: {
-          findUnique: vi.fn().mockResolvedValue(lesson),
-          update,
-          findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'lesson-1', tags: [] }),
-        },
+    const client = {
+      $transaction: (run: (tx: unknown) => unknown) => run(client),
+      $executeRaw: vi.fn(),
+      lesson: {
+        findUnique: vi.fn().mockResolvedValue(lesson),
+        update,
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'lesson-1', tags: [] }),
       },
-    } as unknown as PrismaService;
+    };
+    const prisma = { client } as unknown as PrismaService;
 
     return { service: new AdminService(prisma), update };
   }
