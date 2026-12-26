@@ -2,7 +2,9 @@
 
 import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import {
+  formatVideoRemedy,
   LessonVideoState,
+  POLLING_EXPIRED_REMEDIES,
   resolveLessonVideoState,
   type AdminLessonSummary,
   type AdminLessonUploadDto,
@@ -211,7 +213,7 @@ export function LessonVideoUpload({
       ) : null}
       {outstanding && pollingExpired ? (
         <p className="text-body-200 text-foreground-faint">
-          Mux is still processing this video. Reload the page to check again.
+          {formatVideoRemedy(POLLING_EXPIRED_REMEDIES[state])}
         </p>
       ) : null}
       {state === LessonVideoState.READY && !busy ? (

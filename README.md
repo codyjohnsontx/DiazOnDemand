@@ -357,8 +357,9 @@ the lesson's access level requires - signed-only for `PAID`, public for `FREE`, 
 Notes" below - redeliver its `video.asset.ready` event from the Mux dashboard now that the
 lesson holds the asset ID. For any other asset that redelivery is refused every time; upload the
 video again in the lesson editor instead, which creates an asset with the policy the lesson needs.
-Every remedy staff see, on both admin surfaces and in the webhook refusals, is derived from the
-lesson's state in `packages/shared/src/video-remedy.ts`, so they cannot drift.
+Every remedy for a Mux video, on both admin surfaces and in the webhook refusals, comes from
+`packages/shared/src/video-remedy.ts`, which derives it from the lesson's state. The webhook reads
+which playback policies it refuses from the same table, so the two cannot drift.
 
 #### Uploading from the lesson editor
 
@@ -367,7 +368,8 @@ dashboard. **Upload video** on `/admin/lessons/:id` asks `POST /admin/lessons/:i
 for a Mux direct upload, sends the file from the browser to the one-off signed URL Mux answers
 (a single `PUT` with progress, no upload library), and then polls `GET /admin/lessons/:id` until
 the webhooks have finished - every 4 seconds for the first two minutes, every 30 seconds after
-that, and not at all after 30 minutes, when the editor says so and asks for a reload. The API chooses the asset's playback policy from the lesson's tier
+that, and not at all after 30 minutes, when the editor says so: a lesson waiting for its playback ID is
+told to reload, one still waiting for its file is pointed at the upload steps. The API chooses the asset's playback policy from the lesson's tier
 before the file exists - `signed` for `PAID`, `public` for `FREE` - and sets the lesson id as the
 asset's `passthrough`. No Mux credential reaches the browser; the route sits behind the same
 `ADMIN`/`COACH` guards as the other content admin routes, and `MUX_TOKEN_ID` / `MUX_TOKEN_SECRET` are

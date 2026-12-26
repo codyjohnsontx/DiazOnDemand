@@ -4,7 +4,7 @@ import { StripeWebhookEventStatus, VideoProvider, type Prisma } from '@diaz/db';
 import {
   formatVideoRemedy,
   isStoredIdentifierAbsent,
-  muxAssetRemedy,
+  muxAssetRefusal,
   youTubeToMuxRemedy,
 } from '@diaz/shared';
 import Stripe from 'stripe';
@@ -1065,13 +1065,12 @@ export class WebhooksService {
     const playbackIds = event.data?.playback_ids ?? [];
     const signedPlaybackId = playbackIds.find((entry) => entry.policy === 'signed')?.id ?? null;
     const publicPlaybackId = playbackIds.find((entry) => entry.policy === 'public')?.id ?? null;
-    const rejection = rejectMuxPlaybackPolicy(
+    const refusal = muxAssetRefusal(
       lesson.accessLevel,
-      signedPlaybackId,
-      publicPlaybackId,
+      publicPlaybackId ? 'PUBLIC' : signedPlaybackId ? 'SIGNED_ONLY' : 'NONE',
     );
 
-    if (rejection) {
+    if (refusal) {
       // Refused rather than accepted, and noisily rather than quietly. The
       // asset was uploaded with the wrong playback policy, which is a mistake
       // only a human can correct in Mux - so this fails the delivery, which
@@ -1083,13 +1082,13 @@ export class WebhooksService {
 
       this.logger.error(
         `Refusing to sync Mux asset ${assetId} to ${lesson.accessLevel} lesson ${lesson.id}: the ` +
-          `asset ${rejection.problem} (playback policies on the asset: ${offered}). ` +
-          `${rejection.reason} ${rejection.remedy}`,
+          `asset ${refusal.problem} (playback policies on the asset: ${offered}). ` +
+          formatVideoRemedy(refusal.remedy),
       );
 
       throw new Error(
-        `Mux asset ${assetId} ${rejection.problem}, so it cannot back ${lesson.accessLevel} ` +
-          `lesson ${lesson.id} - ${uncapitalise(rejection.remedy)}`,
+        `Mux asset ${assetId} ${refusal.problem}, so it cannot back ${lesson.accessLevel} ` +
+          `lesson ${lesson.id} - ${uncapitalise(refusal.remedy.fallback)}`,
       );
     }
 
@@ -1150,60 +1149,6 @@ export class WebhooksService {
 /** Lowercases only the first letter, so a remedy can start a clause without flattening `Mux`. */
 function uncapitalise(sentence: string): string {
   return sentence.charAt(0).toLowerCase() + sentence.slice(1);
-}
-
-/**
- * One rule for both access levels: the playback id has to come from the policy
- * the lesson requires, and nothing stands in for it. Returns what is wrong with
- * the asset, or null when it is acceptable.
- *
- * The PAID half stopped trusting that whatever identifier arrived was the right
- * kind; this is the FREE half of the same rule. Taking `playbackIds[0]` blindly
- * used to hand a FREE lesson a signed identifier, which
- * `mapLessonDetail` turns into a plain `stream.mux.com` url that cannot play -
- * and left a lesson's stored id free to disagree with the asset's actual policy.
- */
-function rejectMuxPlaybackPolicy(
-  accessLevel: string,
-  signedPlaybackId: string | null,
-  publicPlaybackId: string | null,
-): { problem: string; reason: string; remedy: string } | null {
-  if (accessLevel === 'PAID') {
-    // A public playback id makes the asset watchable by anyone holding it,
-    // whatever this API serves, and a signed sibling does not take that away -
-    // nothing stops a caller using the public one. So it has to be signed-only.
-    if (publicPlaybackId) {
-      return {
-        problem: 'has a public playback id',
-        reason:
-          'A public playback policy was found on paid content. Anyone holding that id can watch ' +
-          'the video, and a signed playback id alongside it does not take that away.',
-        remedy: muxAssetRemedy('PAID', 'PUBLIC').fallback,
-      };
-    }
-
-    if (!signedPlaybackId) {
-      return {
-        problem: 'has no signed playback id',
-        reason: 'A paid video has no acceptable second choice.',
-        remedy: muxAssetRemedy('PAID', 'NONE').fallback,
-      };
-    }
-
-    return null;
-  }
-
-  if (!publicPlaybackId) {
-    return {
-      problem: 'has no public playback id',
-      reason:
-        'A free lesson is served over a plain, unsigned stream.mux.com url, so an id carrying any ' +
-        'other playback policy would be stored and then silently fail to play.',
-      remedy: muxAssetRemedy('FREE', signedPlaybackId ? 'SIGNED_ONLY' : 'NONE').fallback,
-    };
-  }
-
-  return null;
 }
 
 /** Stripe sends a linked object either expanded or as a bare id. */

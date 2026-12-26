@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { AccessLevel, VideoProvider } from './enums.js';
 import {
   formatVideoRemedy,
-  muxAssetRemedy,
+  missingMuxIdentifierRemedy,
+  muxAssetRefusal,
+  POLLING_EXPIRED_REMEDIES,
   PREMIUM_WARNINGS,
   premiumClearStatus,
   UNSAVED_YOUTUBE_REMEDY,
+  unsavedAccessLevelRemedy,
   videoRemedy,
   youTubeToMuxRemedy,
   type VideoRemedy,
@@ -93,20 +96,23 @@ describe('formatVideoRemedy', () => {
   });
 });
 
-describe('muxAssetRemedy', () => {
+describe('muxAssetRefusal', () => {
   it.each([
-    [AccessLevel.PAID, 'PUBLIC', false],
-    [AccessLevel.PAID, 'SIGNED_ONLY', true],
-    [AccessLevel.PAID, 'NONE', false],
-    [AccessLevel.FREE, 'PUBLIC', true],
-    [AccessLevel.FREE, 'SIGNED_ONLY', false],
-    [AccessLevel.FREE, 'NONE', false],
-  ] as const)('%s lesson, %s asset: redelivery offered %s', (accessLevel, policy, offered) => {
-    const remedy = muxAssetRemedy(accessLevel, policy);
+    [AccessLevel.PAID, 'PUBLIC', 'has a public playback id'],
+    [AccessLevel.PAID, 'SIGNED_ONLY', null],
+    [AccessLevel.PAID, 'NONE', 'has no signed playback id'],
+    [AccessLevel.FREE, 'PUBLIC', null],
+    [AccessLevel.FREE, 'SIGNED_ONLY', 'has no public playback id'],
+    [AccessLevel.FREE, 'NONE', 'has no public playback id'],
+  ] as const)('%s lesson, %s asset: %s', (accessLevel, policy, problem) => {
+    const refusal = muxAssetRefusal(accessLevel, policy);
 
-    expectShape(remedy);
-    expect(remedy.shortcut !== null).toBe(offered);
-    expect(remedy.fallback).toBe(UPLOAD_AGAIN[accessLevel]);
+    expect(refusal?.problem ?? null).toBe(problem);
+    if (refusal) {
+      expectShape(refusal.remedy);
+      expect(refusal.remedy.shortcut).toBeNull();
+      expect(refusal.remedy.fallback).toBe(UPLOAD_AGAIN[accessLevel]);
+    }
   });
 });
 
@@ -130,6 +136,31 @@ describe('the texts around a save', () => {
       if (warning) expectShape(warning);
     }
     expectShape(UNSAVED_YOUTUBE_REMEDY);
+    for (const remedy of Object.values(POLLING_EXPIRED_REMEDIES)) expectShape(remedy);
+    for (const missing of present) expectShape(unsavedAccessLevelRemedy(missing));
+  });
+
+  it('offers an existing asset by the access level being saved', () => {
+    const paid = missingMuxIdentifierRemedy(AccessLevel.PAID);
+    const free = missingMuxIdentifierRemedy(AccessLevel.FREE);
+
+    expectShape(paid);
+    expectShape(free);
+    expect(paid.shortcut).toContain('signed-only');
+    expect(free.shortcut).toContain('public playback ID');
+  });
+
+  it('never asks for a save the editor refuses before an upload', () => {
+    expect(unsavedAccessLevelRemedy(false).fallback).toMatch(/^Save the lesson first/);
+    expect(unsavedAccessLevelRemedy(true).fallback).toMatch(/No video source.*and save/);
+  });
+
+  it('never tells a lesson waiting for its file that Mux is processing it, or to just reload', () => {
+    const uploading = POLLING_EXPIRED_REMEDIES[LessonVideoState.UPLOADING];
+
+    expect(formatVideoRemedy(uploading)).not.toMatch(/process/i);
+    expect(uploading.fallback).not.toMatch(/reload/i);
+    expect(POLLING_EXPIRED_REMEDIES[LessonVideoState.PROCESSING].fallback).toMatch(/reload/i);
   });
 
   it.each([['asset-1'], [null]])('explain the clear once, before the save (asset %s)', (asset) => {

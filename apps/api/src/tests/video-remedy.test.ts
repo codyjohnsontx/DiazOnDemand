@@ -4,7 +4,7 @@
  * out: redelivery against the webhook, a new upload against the upload route.
  */
 import { AccessLevel, VideoProvider } from '@diaz/db';
-import { muxAssetRemedy, videoRemedy, youTubeToMuxRemedy } from '@diaz/shared';
+import { videoRemedy, youTubeToMuxRemedy } from '@diaz/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { AdminService } from '../admin/admin.service.js';
 import {
@@ -33,8 +33,6 @@ function lessonRow(row: Record<string, unknown> = {}) {
     muxUploadId: null,
     muxVideoError: null,
     youtubeVideoId: null as string | null,
-    // Not a column yet; the ready handler reads it once lessons record retired ids.
-    retiredMuxPlaybackIds: [] as string[],
     tags: [],
     ...row,
   };
@@ -52,37 +50,62 @@ function prismaFor(lesson: ReturnType<typeof lessonRow>) {
   } as unknown as PrismaService;
 }
 
-const cases = Object.values(AccessLevel).flatMap((accessLevel) =>
-  (Object.keys(PLAYBACK_IDS) as (keyof typeof PLAYBACK_IDS)[]).map(
-    (policy) => [accessLevel, policy] as const,
-  ),
-);
+function deliverReady(lesson: ReturnType<typeof lessonRow>, playbackIds: unknown[]) {
+  return new WebhooksService(prismaFor(lesson)).handleMuxWebhook({
+    type: 'video.asset.ready',
+    data: { id: 'asset-1', upload_id: 'upload-1', playback_ids: playbackIds },
+  } as Parameters<WebhooksService['handleMuxWebhook']>[0]);
+}
+
+/** The asset Mux makes from an upload requested while the lesson had this access level. */
+async function assetUploadedAs(accessLevel: AccessLevel) {
+  const createDirectUpload = vi.fn().mockResolvedValue({ id: 'upload-1', url: 'https://upload' });
+  await new AdminService(prismaFor(lessonRow({ accessLevel })), {
+    createDirectUpload,
+  } as unknown as MuxDirectUploadService).createLessonUpload('lesson-1');
+  const policy = playbackPolicyForAccessLevel(createDirectUpload.mock.calls[0]![0].accessLevel);
+
+  return [{ id: `${policy}-1`, policy }];
+}
 
 describe('operator remedies against the API that carries them out', () => {
-  it.each(cases)(
-    '%s lesson, %s asset: redelivery is offered exactly when it is accepted',
-    async (accessLevel, policy) => {
-      const remedy = muxAssetRemedy(accessLevel, policy);
-      const delivery = new WebhooksService(prismaFor(lessonRow({ accessLevel }))).handleMuxWebhook({
-        type: 'video.asset.ready',
-        data: { id: 'asset-1', playback_ids: PLAYBACK_IDS[policy] },
-      });
+  it.each([
+    [AccessLevel.PAID, 'PUBLIC', false],
+    [AccessLevel.PAID, 'SIGNED_ONLY', true],
+    [AccessLevel.PAID, 'NONE', false],
+    [AccessLevel.FREE, 'PUBLIC', true],
+    [AccessLevel.FREE, 'SIGNED_ONLY', false],
+    [AccessLevel.FREE, 'NONE', false],
+  ] as const)(
+    '%s lesson, %s asset: redelivery accepted %s',
+    async (accessLevel, policy, accepted) => {
+      const delivery = deliverReady(lessonRow({ accessLevel }), PLAYBACK_IDS[policy]);
 
-      if (remedy.shortcut) {
+      if (accepted) {
         await expect(delivery).resolves.toBeUndefined();
       } else {
-        await expect(delivery).rejects.toThrow(remedy.fallback.slice(1));
+        await expect(delivery).rejects.toThrow(/upload the video again in the lesson editor/);
       }
     },
   );
 
-  it.each(Object.values(AccessLevel))(
-    '%s lesson: a new upload gets an accepted policy',
-    (accessLevel) => {
-      const policy =
-        playbackPolicyForAccessLevel(accessLevel) === 'signed' ? 'SIGNED_ONLY' : 'PUBLIC';
+  it.each([
+    [AccessLevel.FREE, AccessLevel.PAID],
+    [AccessLevel.PAID, AccessLevel.FREE],
+  ])(
+    '%s lesson saved as %s mid-upload: that file is refused, and a new upload is accepted',
+    async (before, after) => {
+      const uploading = { muxAssetId: null, muxUploadId: 'upload-1' };
+      const unchanged = lessonRow({ ...uploading, accessLevel: before });
+      const flipped = lessonRow({ ...uploading, accessLevel: after });
+      const sent = await assetUploadedAs(before);
 
-      expect(muxAssetRemedy(accessLevel, policy).shortcut).not.toBeNull();
+      await expect(deliverReady(unchanged, sent)).resolves.toBeUndefined();
+      await expect(deliverReady(flipped, sent)).rejects.toThrow(/cannot back/);
+      expect(videoRemedy(flipped).shortcut).toMatch(/^If .*access level has not changed since/);
+
+      expect(videoRemedy(flipped).fallback).toMatch(/^Choose the file again/);
+      await expect(deliverReady(flipped, await assetUploadedAs(after))).resolves.toBeUndefined();
     },
   );
 

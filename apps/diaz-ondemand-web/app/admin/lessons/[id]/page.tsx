@@ -32,8 +32,10 @@ import {
   isStoredIdentifierAbsent,
   lessonEditorFieldsAfterRowChange,
   lessonEditorFieldsAfterSave,
+  missingMuxIdentifierRemedy,
   premiumClearStatus,
   programDisciplineToCurriculumDiscipline,
+  unsavedAccessLevelRemedy,
   youTubeToMuxRemedy,
 } from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
@@ -46,7 +48,7 @@ import { Card, CardActions } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api-client';
 
-// Every remedy this page shows is derived in `@diaz/shared`, in `video-remedy.ts`.
+// Every remedy for a Mux video on this page comes from `video-remedy.ts` in `@diaz/shared`.
 
 type LessonEditorForm = {
   title: string;
@@ -81,11 +83,15 @@ function outgoingVideoIdentifiers(
   // Blank is stored as NULL, never as an empty string: "no playback id yet"
   // needs one spelling, or a query for the lessons still waiting on Mux misses
   // exactly the ones saved here.
+  const muxPlaybackId =
+    form.videoProvider === VideoProvider.MUX ? form.muxPlaybackId.trim() || null : null;
+  const muxAssetId = showMuxAssetIdField ? form.muxAssetId.trim() || null : null;
+
   return {
     showMuxAssetIdField,
-    muxPlaybackId:
-      form.videoProvider === VideoProvider.MUX ? form.muxPlaybackId.trim() || null : null,
-    muxAssetId: showMuxAssetIdField ? form.muxAssetId.trim() || null : null,
+    muxPlaybackId,
+    muxAssetId,
+    missingMuxIdentifier: form.videoProvider === VideoProvider.MUX && !muxPlaybackId && !muxAssetId,
   };
 }
 
@@ -149,10 +155,11 @@ export default function AdminLessonDetailPage() {
   // Derived from the saved row, not from the form: the point is to show which
   // lessons the webhook has not completed, including the ones where it never
   // will because the upload failed or the delivery was lost.
-  const { showMuxAssetIdField, muxPlaybackId: outgoingMuxPlaybackId } = outgoingVideoIdentifiers(
-    form,
-    lesson,
-  );
+  const {
+    showMuxAssetIdField,
+    muxPlaybackId: outgoingMuxPlaybackId,
+    missingMuxIdentifier,
+  } = outgoingVideoIdentifiers(form, lesson);
 
   const load = async () => {
     try {
@@ -253,12 +260,8 @@ export default function AdminLessonDetailPage() {
       // Mux issues the playback id later, on `video.asset.ready`, and the webhook
       // finds the lesson by exactly this asset id. Demanding a playback id here
       // was what left ingestion with no entrance at all.
-      if (
-        current.videoProvider === VideoProvider.MUX &&
-        !outgoing.muxPlaybackId &&
-        !outgoing.muxAssetId
-      ) {
-        setStatus('Set the Mux asset ID or the playback ID when the lesson uses Mux.');
+      if (outgoing.missingMuxIdentifier) {
+        setStatus(formatVideoRemedy(missingMuxIdentifierRemedy(current.accessLevel)));
         return;
       }
 
@@ -471,9 +474,7 @@ export default function AdminLessonDetailPage() {
                 onLessonChanged={applyLessonRow}
                 disabledReason={
                   form.accessLevel !== lesson.accessLevel
-                    ? 'Save the access level first. The upload takes its playback policy from ' +
-                      'the saved tier, and a premium video created under the free tier would be ' +
-                      'public.'
+                    ? formatVideoRemedy(unsavedAccessLevelRemedy(missingMuxIdentifier))
                     : undefined
                 }
               />

@@ -21,8 +21,8 @@ import {
  * new access level, provider, playback policy or video state does not compile
  * until it has an answer, and `fallback` cannot be left out. Types cannot say that
  * an instruction is one the product accepts. `video-remedy.test.ts` walks every
- * combination, and `apps/api/src/tests/video-remedy.test.ts` checks the shortcut
- * and the fallback against the webhook and the upload route that carry them out.
+ * combination, and `apps/api/src/tests/video-remedy.test.ts` runs redelivery and a
+ * new upload through the webhook and the upload route that carry them out.
  */
 export type VideoRemedy = { rule: string; shortcut: string | null; fallback: string };
 
@@ -52,16 +52,31 @@ function remedyState(lesson: LessonVideoRow): RemedyState {
   };
 }
 
-/** The asset each access level needs. `refuses` is the rule `syncMuxAsset` enforces. */
+/**
+ * The asset each access level needs. `refuses` is the acceptance rule itself, read
+ * by `syncMuxAsset` through `muxAssetRefusal`: what is wrong with an asset of each
+ * policy, or null when it is accepted. A public playback id is refused on PAID even
+ * beside a signed one, because nothing stops a caller using the public one.
+ */
 const REQUIRED_ASSET: Record<
   `${AccessLevel}`,
-  { rule: string; condition: string; policy: string; refuses: Record<MuxAssetPolicy, boolean> }
+  {
+    rule: string;
+    condition: string;
+    policy: string;
+    refuses: Record<MuxAssetPolicy, string | null>;
+  }
 > = {
   PAID: {
     rule: 'A premium lesson needs a signed-only asset, and an asset carrying a public playback ID is refused.',
     condition: 'is Ready in Mux and signed-only',
     policy: 'a signed-only playback policy',
-    refuses: { UNKNOWN: false, PUBLIC: true, SIGNED_ONLY: false, NONE: true },
+    refuses: {
+      UNKNOWN: null,
+      PUBLIC: 'has a public playback id',
+      SIGNED_ONLY: null,
+      NONE: 'has no signed playback id',
+    },
   },
   FREE: {
     rule:
@@ -69,7 +84,12 @@ const REQUIRED_ASSET: Record<
       'carrying a public playback ID, and an asset without one is refused.',
     condition: 'is Ready in Mux with a public playback ID',
     policy: 'a public playback policy',
-    refuses: { UNKNOWN: false, PUBLIC: false, SIGNED_ONLY: true, NONE: true },
+    refuses: {
+      UNKNOWN: null,
+      PUBLIC: null,
+      SIGNED_ONLY: 'has no public playback id',
+      NONE: 'has no public playback id',
+    },
   },
 };
 
@@ -87,10 +107,14 @@ function assetRemedy({ accessLevel, assetIdStored, policy }: RemedyState): Video
 
   return {
     rule: required.rule,
-    shortcut: required.refuses[policy] ? null : shortcut,
+    shortcut: required.refuses[policy] === null ? shortcut : null,
     fallback: `Upload the video again in the lesson editor, which creates an asset with ${required.policy}.`,
   };
 }
+
+const UPLOAD_FROM_NO_SOURCE =
+  'Set Video source to No video source in the lesson editor and save, then ' +
+  'upload the video there. Members see the lesson as not filmed until the new video is ready.';
 
 /**
  * The fallback goes through No video source, because the editor refuses to save a
@@ -103,9 +127,7 @@ function leaveYouTubeRemedy({ accessLevel, assetIdStored }: RemedyState): VideoR
       ? `If the stored Mux asset ${REQUIRED_ASSET[accessLevel].condition}, set Video source to Mux ` +
         'playback and save, then redeliver video.asset.ready from the Mux dashboard.'
       : null,
-    fallback:
-      'Set Video source to No video source in the lesson editor and save, then ' +
-      'upload the video there. Members see the lesson as not filmed until the new video is ready.',
+    fallback: UPLOAD_FROM_NO_SOURCE,
   };
 }
 
@@ -130,7 +152,9 @@ const REMEDIES: Record<
   [LessonVideoState.UPLOADING]: {
     MUX: () => ({
       rule: 'Mux is waiting for the file.',
-      shortcut: 'If it is still being sent, leave that page open until it finishes.',
+      shortcut:
+        'If the file is still being sent and the access level has not changed since the upload ' +
+        'started, leave that page open until it finishes.',
       fallback:
         'Choose the file again in the lesson editor to start over; the earlier upload link expires on its own.',
     }),
@@ -164,12 +188,16 @@ export function youTubeToMuxRemedy(lesson: LessonVideoRow): VideoRemedy {
   return leaveYouTubeRemedy(remedyState(lesson));
 }
 
-/** The remedy for an asset the webhook has just looked at. */
-export function muxAssetRemedy(
+/** Why the webhook refuses an asset it has just looked at, or null when it is accepted. */
+export function muxAssetRefusal(
   accessLevel: `${AccessLevel}`,
   policy: Exclude<MuxAssetPolicy, 'UNKNOWN'>,
-): VideoRemedy {
-  return assetRemedy({ accessLevel, assetIdStored: true, policy });
+): { problem: string; remedy: VideoRemedy } | null {
+  const problem = REQUIRED_ASSET[accessLevel].refuses[policy];
+
+  return problem === null
+    ? null
+    : { problem, remedy: assetRemedy({ accessLevel, assetIdStored: true, policy }) };
 }
 
 /** Joined with "Or", so a fallback after a shortcut reads as an alternative, not a second step. */
@@ -226,4 +254,48 @@ export const UNSAVED_YOUTUBE_REMEDY: VideoRemedy = {
   rule: 'The upload control is hidden while Video source is set to YouTube.',
   shortcut: null,
   fallback: 'Set Video source to Mux playback to bring it back; no save is needed.',
+};
+
+/** For a save the editor refuses: Video source is Mux and the form holds neither Mux identifier. */
+export function missingMuxIdentifierRemedy(accessLevel: `${AccessLevel}`): VideoRemedy {
+  return {
+    rule: 'A lesson using Mux playback needs a Mux asset ID or playback ID before it can be saved.',
+    shortcut: assetRemedy({ accessLevel, assetIdStored: false, policy: 'UNKNOWN' }).shortcut,
+    fallback: UPLOAD_FROM_NO_SOURCE,
+  };
+}
+
+/**
+ * For an upload withheld because the form's access level is not the saved one. A
+ * form missing its Mux identifiers cannot be saved as it stands, so it goes through
+ * No video source instead.
+ */
+export function unsavedAccessLevelRemedy(missingMuxIdentifier: boolean): VideoRemedy {
+  return {
+    rule: 'The upload takes its playback policy from the saved access level, not the one selected here.',
+    shortcut: null,
+    fallback: missingMuxIdentifier
+      ? UPLOAD_FROM_NO_SOURCE
+      : 'Save the lesson first, then upload the video.',
+  };
+}
+
+/**
+ * For an editor that has stopped polling. It is shown above the lesson's own remedy,
+ * so UPLOADING points there. Reloading would abort a file this page is still sending.
+ */
+export const POLLING_EXPIRED_REMEDIES: Record<
+  LessonVideoState.UPLOADING | LessonVideoState.PROCESSING,
+  VideoRemedy
+> = {
+  [LessonVideoState.UPLOADING]: {
+    rule: 'This page has stopped checking whether Mux has received the file.',
+    shortcut: 'If the file is still being sent, reload the page once it has finished.',
+    fallback: 'Follow the steps below to start the upload over.',
+  },
+  [LessonVideoState.PROCESSING]: {
+    rule: 'This page has stopped checking whether Mux has sent the playback ID.',
+    shortcut: null,
+    fallback: 'Reload the page to check again.',
+  },
 };
