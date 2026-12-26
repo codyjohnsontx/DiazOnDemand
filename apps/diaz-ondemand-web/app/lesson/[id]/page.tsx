@@ -324,7 +324,11 @@ export default function LessonPage() {
         <EmptyState
           ctaHref="/library"
           ctaLabel="Back to library"
-          description={`The lesson could not be loaded right now. ${error.message}`}
+          description={
+            error instanceof ApiError && error.status === 404
+              ? 'This lesson could not be found.'
+              : 'The lesson could not be loaded right now.'
+          }
           title="Lesson unavailable"
         />
       </AppShell>

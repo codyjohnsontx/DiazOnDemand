@@ -41,7 +41,7 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api-client';
-import { messageFrom } from '@/lib/api-shared';
+import { ApiError, messageFrom } from '@/lib/api-shared';
 
 // What forces the clear is stated flatly, because it holds either way: nothing
 // on the lesson records the asset's playback policy. The two things that would
@@ -161,6 +161,9 @@ export default function AdminLessonDetailPage() {
   const latestLoad = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  // Why the last save or publish did not go through. Kept apart from `status`
+  // so a refusal is shown and announced as an error, not as a save.
+  const [actionError, setActionError] = useState<string | null>(null);
   // A save is not instant and the form it was built from keeps accepting clicks
   // until it returns. See the guard at the top of `onSave`.
   const [saving, setSaving] = useState(false);
@@ -223,8 +226,8 @@ export default function AdminLessonDetailPage() {
     } catch (requestError) {
       if (asked !== latestLoad.current) return;
       setLoadError(
-        requestError instanceof Error
-          ? `Lesson editor could not be loaded right now. ${requestError.message}`
+        requestError instanceof ApiError && requestError.status === 403
+          ? 'You do not have admin access for this area.'
           : 'Lesson editor could not be loaded right now.',
       );
     }
@@ -293,6 +296,8 @@ export default function AdminLessonDetailPage() {
     // click is the only save this form is describing.
     if (saving) return;
     setSaving(true);
+    setActionError(null);
+    setStatus(null);
 
     try {
       // The row as it is now, not as the last poll saw it. A webhook that landed
@@ -316,12 +321,23 @@ export default function AdminLessonDetailPage() {
         !outgoing.muxPlaybackId &&
         !outgoing.muxAssetId
       ) {
-        setStatus('Set the Mux asset ID or the playback ID when the lesson uses Mux.');
+        setActionError('Set the Mux asset ID or the playback ID when the lesson uses Mux.');
         return;
       }
 
       if (current.videoProvider === VideoProvider.YOUTUBE && !normalizedYoutubeVideoId) {
-        setStatus('YouTube video ID is required when the lesson uses YouTube.');
+        setActionError('YouTube video ID is required when the lesson uses YouTube.');
+        return;
+      }
+
+      // Empty means the lesson has no length. Anything else has to be a count of
+      // seconds: `Number('5 min')` is NaN, which JSON sends as null, and the save
+      // would then erase the stored length while reporting success.
+      const durationText = current.durationSeconds.trim();
+      if (durationText && !/^\d+$/.test(durationText)) {
+        setActionError(
+          'Duration seconds must be a whole number, such as 300. Leave it empty for no length.',
+        );
         return;
       }
 
@@ -336,7 +352,7 @@ export default function AdminLessonDetailPage() {
           muxPlaybackId: outgoing.muxPlaybackId,
           youtubeVideoId:
             current.videoProvider === VideoProvider.YOUTUBE ? normalizedYoutubeVideoId : null,
-          durationSeconds: current.durationSeconds ? Number(current.durationSeconds) : null,
+          durationSeconds: durationText ? Number(durationText) : null,
           curriculum: {
             ...current.curriculum,
             skill: current.curriculum.skill || undefined,
@@ -373,7 +389,7 @@ export default function AdminLessonDetailPage() {
       applyLessonRow({ ...saved, curriculum: current.curriculum });
       await load();
     } catch (requestError) {
-      setStatus(
+      setActionError(
         requestError instanceof Error
           ? `Lesson could not be saved. ${messageFrom(requestError, requestError.message)}`
           : 'Lesson could not be saved.',
@@ -385,13 +401,20 @@ export default function AdminLessonDetailPage() {
 
   const togglePublish = async () => {
     if (!lesson) return;
-    const saved = await apiFetch<SavedLesson>(`/admin/lessons/${lesson.id}/publish`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isPublished: !lesson.isPublished }),
-    });
-    setStatus(lesson.isPublished ? 'Lesson moved to draft.' : 'Lesson published.');
-    applyLessonRow({ ...saved, curriculum: lesson.curriculum });
-    await load();
+    setActionError(null);
+    setStatus(null);
+
+    try {
+      const saved = await apiFetch<SavedLesson>(`/admin/lessons/${lesson.id}/publish`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isPublished: !lesson.isPublished }),
+      });
+      setStatus(lesson.isPublished ? 'Lesson moved to draft.' : 'Lesson published.');
+      applyLessonRow({ ...saved, curriculum: lesson.curriculum });
+      await load();
+    } catch (requestError) {
+      setActionError(`Lesson could not be updated. ${messageFrom(requestError, 'Try again.')}`);
+    }
   };
 
   // Only a first load that fails has nothing to show. A failed reload is
@@ -642,6 +665,16 @@ export default function AdminLessonDetailPage() {
             </ButtonLink>
           </CardActions>
           {loadError ? <ReloadFailedNotice onRetry={() => void load()} /> : null}
+          {actionError ? (
+            <p
+              aria-atomic="true"
+              aria-live="assertive"
+              className="text-body-200 text-foreground-critical"
+              role="alert"
+            >
+              {actionError}
+            </p>
+          ) : null}
           {status ? (
             <p aria-live="polite" className="text-body-200 text-foreground-success">
               {status}

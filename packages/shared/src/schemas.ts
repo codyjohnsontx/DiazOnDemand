@@ -205,8 +205,14 @@ export const favoriteSchema = z.object({
   lesson: lessonSummarySchema.optional(),
 });
 
+/**
+ * The messages on these admin schemas are shown to staff as written: the API
+ * answers them in a 400, and the admin pages print that answer beside the form.
+ */
+const adminTitle = z.string().min(1, 'Enter a title.');
+
 const adminBaseProgramSchema = z.object({
-  title: z.string().min(1),
+  title: adminTitle,
   description: z.string().optional().nullable(),
   orderIndex: z.number().int().default(0),
   discipline: z.nativeEnum(Discipline).default(Discipline.BJJ),
@@ -216,7 +222,7 @@ const adminBaseProgramSchema = z.object({
 
 const adminBaseCourseSchema = z.object({
   programId: z.string().uuid(),
-  title: z.string().min(1),
+  title: adminTitle,
   description: z.string().optional().nullable(),
   orderIndex: z.number().int().default(0),
   isPublished: z.boolean().default(false),
@@ -258,7 +264,7 @@ const adminStoredVideoIdentifier = z
 
 const adminBaseLessonSchema = z.object({
   courseId: z.string().uuid(),
-  title: z.string().min(1),
+  title: adminTitle,
   description: z.string().optional().nullable(),
   orderIndex: z.number().int().default(0),
   isPublished: z.boolean().default(false),
@@ -267,7 +273,12 @@ const adminBaseLessonSchema = z.object({
   muxAssetId: adminStoredVideoIdentifier,
   muxPlaybackId: adminStoredVideoIdentifier,
   youtubeVideoId: adminStoredVideoIdentifier,
-  durationSeconds: z.number().int().nonnegative().optional().nullable(),
+  durationSeconds: z
+    .number()
+    .int('Enter the length as a whole number of seconds.')
+    .nonnegative('The length cannot be negative.')
+    .optional()
+    .nullable(),
   curriculum: curriculumSchema.optional().nullable(),
 });
 
