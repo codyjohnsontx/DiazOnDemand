@@ -371,7 +371,7 @@ the reason it exists is stated with it.
   choice that cannot leak; the cost on a PAID -> FREE -> PAID round trip is a redelivery of
   `video.asset.ready`, which restores the same signed-only id. That is why the admin copy states
   the rule flatly and states both the public-policy claim and the disclosure as conditions, and
-  why its remedy names redelivery before re-creating the asset. Reproduced end to end
+  why its remedy names redelivery before a new upload. Reproduced end to end
   against the built API on a real Postgres before the fix: anonymous `/programs` and
   `/lessons/:id` handed over the id and the plain url, the admin PATCH set PAID, `/programs`
   correctly went quiet, and the row still held that exact id. Clearing it forces the only fix
@@ -659,10 +659,10 @@ the asset id, the handler logs "No lesson matches" and answers 201 so Mux never 
 lesson editor's direct upload (below) stores the upload id before the file exists, so it does
 not have this window. Nothing re-reconciles that, on purpose - resolving the asset from Mux at save time
 is the separately tracked `diaz-mux-id-write-validation`. Both admin surfaces name the remedy
-instead, from one shared component (`AwaitingMuxPlaybackNote`) so they cannot drift: redeliver
-`video.asset.ready` from the Mux dashboard, which only completes an asset whose playback policy
-the access level accepts - otherwise the fix is the asset, signed-only for PAID and public for
-FREE.
+instead, derived by `videoRemedy` in `packages/shared/src/video-remedy.ts` so they cannot drift:
+redeliver `video.asset.ready` from the Mux dashboard, which only completes an asset whose playback
+policy the access level accepts, or upload the video again in the lesson editor, which always
+picks that policy.
 
 "Blank" means what the database means by it, and that is narrower than JavaScript's.
 `lesson_video_provider_consistency_chk` asks `NULLIF(TRIM(<column>), '')`, and Postgres `TRIM()`
@@ -714,7 +714,7 @@ a `video.asset.errored` for an asset the lesson has already moved on from - it h
 upload id - is skipped rather than re-raising FAILED over the retry. `resolveLessonVideoState` in `@diaz/shared` is the only place that
 turns the five stored fields into NONE / UPLOADING / PROCESSING / READY / FAILED, with FAILED and
 UPLOADING outranking READY so a replacement in flight over a playing lesson is legible;
-`lesson-video-state.tsx` is the only place that words them, for both admin surfaces.
+`lesson-video-state.tsx` shows them on both admin surfaces, with instructions from `video-remedy.ts`.
 Replacement retires the old playback id at `asset_created`, not at the upload request, for the
 reason the FREE -> PAID flip retires it; the previous asset is deliberately left in Mux. The
 playback policy is chosen from the tier when the upload is created (`playbackPolicyForAccessLevel`)

@@ -1,21 +1,21 @@
 import {
-  AccessLevel,
+  formatVideoRemedy,
   LessonVideoState,
   resolveLessonVideoState,
+  videoRemedy,
   type AdminLessonSummary,
 } from '@diaz/shared';
-import { AwaitingMuxPlaybackNote } from '@/components/awaiting-mux-playback-note';
 import { Badge, type BadgeVariant } from '@/components/ui/badge';
 
 /**
  * The one video state a lesson is in, as both admin surfaces show it.
  *
  * `resolveLessonVideoState` in `@diaz/shared` decides the state from the row;
- * this file only decides the words, and it is the only file that does, so the
- * course lesson rows and the lesson editor cannot describe the same row two
- * ways. The operator is meant to learn what happened to an upload from here and
- * never from the Mux dashboard, which is why FAILED carries Mux's own message
- * and the replacement case says outright that the previous video still plays.
+ * this file words it for both surfaces, so the course lesson rows and the
+ * lesson editor cannot describe the same row two ways. The operator is meant to
+ * learn what happened to an upload from here and never from the Mux dashboard,
+ * which is why FAILED carries Mux's own message and the replacement case says
+ * outright that the previous video still plays.
  */
 const STATE_BADGES: Record<LessonVideoState, { label: string; variant: BadgeVariant }> = {
   [LessonVideoState.NONE]: { label: 'No video', variant: 'neutral' },
@@ -43,8 +43,7 @@ export function LessonVideoStateBadge({ lesson }: { lesson: VideoStateLesson }) 
 
 /**
  * What to tell staff about the state, or nothing for the two states that need
- * no explanation. PROCESSING defers to `AwaitingMuxPlaybackNote`, which already
- * names the remedy for an asset that never completes.
+ * no explanation. The instruction itself comes from `videoRemedy`.
  */
 export function LessonVideoStateNote({
   lesson,
@@ -58,11 +57,15 @@ export function LessonVideoStateNote({
     ? ' The video this lesson already had is unchanged and still plays for members.'
     : '';
 
+  if (state === LessonVideoState.NONE || state === LessonVideoState.READY) return null;
+
+  const remedy = formatVideoRemedy(videoRemedy(lesson));
+
   if (state === LessonVideoState.FAILED) {
     return (
       <p className={[className, 'text-foreground-critical'].join(' ')}>
         {lesson.muxVideoError}
-        {previous} Choose the file again to retry; a new upload clears this message.
+        {previous} {remedy}
       </p>
     );
   }
@@ -70,21 +73,16 @@ export function LessonVideoStateNote({
   if (state === LessonVideoState.UPLOADING) {
     return (
       <p className={className}>
-        Mux is waiting for the file. If the upload was interrupted or the page was closed before it
-        finished, choose the file again - the earlier upload link expires on its own.
+        {remedy}
         {previous}
       </p>
     );
   }
 
-  if (state === LessonVideoState.PROCESSING) {
-    return (
-      <AwaitingMuxPlaybackNote
-        accessLevel={lesson.accessLevel as AccessLevel}
-        className={className}
-      />
-    );
-  }
-
-  return null;
+  return (
+    <p className={className}>
+      No playback ID yet. Mux sends it with the video.asset.ready event, and only a lesson that
+      already holds the asset ID receives it. {remedy}
+    </p>
+  );
 }

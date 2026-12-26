@@ -801,7 +801,9 @@ describe.skipIf(!prismaClient)('Mux ingestion (database-backed)', () => {
         youtubeVideoId: 'dQw4w9WgXcQ',
       });
 
-      await expect(admin.createLessonUpload(lesson.id)).rejects.toThrow(/video source to Mux/);
+      await expect(admin.createLessonUpload(lesson.id)).rejects.toThrow(
+        /Video source to No video source/,
+      );
       expect((await reload(lesson.id)).muxUploadId).toBeNull();
     });
 

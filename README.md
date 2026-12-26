@@ -355,10 +355,11 @@ lesson held the asset ID. The webhook answers 201 for an asset no lesson matches
 retries it. **Remedy:** if the asset is already Ready in Mux _and_ carries the playback policy
 the lesson's access level requires - signed-only for `PAID`, public for `FREE`, see "Video
 Notes" below - redeliver its `video.asset.ready` event from the Mux dashboard now that the
-lesson holds the asset ID. For any other asset that redelivery is refused every time, and the fix
-is the asset itself: re-create it signed-only for a premium lesson, give it a public playback policy
-for a free one. Both admin surfaces say exactly that, from one shared component
-(`apps/diaz-ondemand-web/components/awaiting-mux-playback-note.tsx`), so the two cannot drift.
+lesson holds the asset ID. For any other asset that redelivery is refused every time; upload the
+video again in the lesson editor instead, which creates an asset with the policy the lesson needs.
+Every remedy for a Mux video, on both admin surfaces and in the webhook refusals, comes from
+`packages/shared/src/video-remedy.ts`, which derives it from the lesson's state. The webhook reads
+which playback policies it refuses from the same table, so the two cannot drift.
 
 #### Uploading from the lesson editor
 
@@ -367,9 +368,9 @@ dashboard. **Upload video** on `/admin/lessons/:id` asks `POST /admin/lessons/:i
 for a Mux direct upload, sends the file from the browser to the one-off signed URL Mux answers
 (a single `PUT` with progress, no upload library), and then polls `GET /admin/lessons/:id` until
 the webhooks have finished - every 4 seconds for the first two minutes, every 30 seconds after
-that, and not at all after 30 minutes, when the editor says so and asks for a reload. The API chooses the asset's playback policy from the lesson's tier
-before the file exists - `signed` for `PAID`, `public` for `FREE` - and sets the lesson id as the
-asset's `passthrough`. No Mux credential reaches the browser; the route sits behind the same
+that, and not at all after 30 minutes, when the editor says so and what to do next. The API chooses
+the asset's playback policy from the lesson's tier before the file exists - `signed` for `PAID`,
+`public` for `FREE` - and sets the lesson id as the asset's `passthrough`. No Mux credential reaches the browser; the route sits behind the same
 `ADMIN`/`COACH` guards as the other content admin routes, and `MUX_TOKEN_ID` / `MUX_TOKEN_SECRET` are
 read only on the server, per request, so a process without them still boots and answers this one
 route 503.
@@ -377,8 +378,8 @@ route 503.
 Two columns on `Lesson` carry the upload, both Mux-issued facts rather than a status:
 `muxUploadId`, held only from the request until `video.upload.asset_created` exchanges it for the
 asset id, and `muxVideoError`, the last failure Mux reported. Staff see **one state per lesson**,
-derived by `resolveLessonVideoState` in `packages/shared` and worded in one component
-(`apps/diaz-ondemand-web/components/lesson-video-state.tsx`) for both admin surfaces:
+derived by `resolveLessonVideoState` in `packages/shared` and shown by one component
+(`apps/diaz-ondemand-web/components/lesson-video-state.tsx`) on both admin surfaces:
 
 | State              | Row                                                                | Badge                             |
 | ------------------ | ------------------------------------------------------------------ | --------------------------------- |
@@ -824,9 +825,8 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   The sync **refuses** a lesson that still holds a `youtubeVideoId`: one lesson cannot be served
   by two providers, and completing it would violate `lesson_video_provider_consistency_chk` and
   turn every redelivery into an opaque 500. It logs the reason and throws, so it shows up as a
-  failed delivery in the Mux dashboard next to the asset. To recover, change the lesson's video
-  source to Mux in the lesson editor - that is what clears the YouTube video ID while keeping the
-  asset ID, and deleting the ID by hand is a save the editor refuses - then redeliver the event.
+  failed delivery in the Mux dashboard next to the asset. The way out is in the logged refusal and
+  in the lesson editor, both from `youTubeToMuxRemedy` in `packages/shared/src/video-remedy.ts`.
   A lesson holding the asset id with no playback id yet is the **waiting-for-Mux** state - see
   "Catalogue Video States" above. It is normal: Mux issues the playback id later. It is also
   where a lesson lands when `video.asset.ready` was delivered _before_ the asset id was pasted
@@ -842,7 +842,8 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   id even when a signed id sits beside it, because nothing stops a caller using the public
   one. The refusal logs an error and throws, so the delivery fails visibly in the Mux
   dashboard next to the asset whose upload policy is wrong rather than quietly attaching a
-  public id to a premium lesson's video, and Mux redelivers once a signed-only asset replaces it. A
+  public id to a premium lesson's video. Redelivering that event is refused again; a replacement
+  asset has its own id and sends its own event. A
   `FREE` lesson takes the asset's `public` id and is refused the same way when the asset
   carries none: a free lesson is served over a plain `stream.mux.com` url, so an id with any
   other policy would be stored and then silently fail to play. Either way the stored id

@@ -1,7 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { StripeWebhookEventStatus, VideoProvider, type Prisma } from '@diaz/db';
-import { isStoredIdentifierAbsent } from '@diaz/shared';
+import {
+  formatVideoRemedy,
+  isStoredIdentifierAbsent,
+  muxAssetRefusal,
+  youTubeToMuxRemedy,
+} from '@diaz/shared';
 import Stripe from 'stripe';
 import {
   BILLING_ALERTER,
@@ -1013,15 +1018,11 @@ export class WebhooksService {
    * what `isAwaitingMuxPlayback` asks, because the two have to agree about
    * which rows are waiting.
    *
-   * The remedy names the video-source switch rather than deleting the id,
-   * because deleting it is a save the editor refuses: a YOUTUBE row must hold
-   * a non-blank video id, there and in the constraint. Changing the source to
-   * Mux is what actually clears the column, and it keeps the asset id. An
-   * operator sent after a step the product blocks concludes the app is broken,
-   * so this has to name one that works.
+   * The remedy is `youTubeToMuxRemedy` in `@diaz/shared`, which names a save the
+   * editor accepts for this row.
    */
   private refuseYouTubeLesson(
-    lesson: { id: string; youtubeVideoId: string | null },
+    lesson: { id: string } & Parameters<typeof youTubeToMuxRemedy>[0],
     subject: string,
   ) {
     if (isStoredIdentifierAbsent(lesson.youtubeVideoId)) {
@@ -1030,13 +1031,12 @@ export class WebhooksService {
 
     this.logger.error(
       `Refusing to attach ${subject} to lesson ${lesson.id}: the lesson still holds a YouTube ` +
-        `video id, so it is not a Mux lesson. Change the lesson's video source to Mux in the ` +
-        `lesson editor, then redeliver this webhook.`,
+        `video id. ${formatVideoRemedy(youTubeToMuxRemedy(lesson))}`,
     );
 
     throw new Error(
-      `${subject} points at lesson ${lesson.id}, which still holds a YouTube video id - change ` +
-        `its video source to Mux in the lesson editor`,
+      `${subject} points at lesson ${lesson.id}, which still holds a YouTube video id - ` +
+        uncapitalise(youTubeToMuxRemedy(lesson).fallback),
     );
   }
 
@@ -1065,31 +1065,30 @@ export class WebhooksService {
     const playbackIds = event.data?.playback_ids ?? [];
     const signedPlaybackId = playbackIds.find((entry) => entry.policy === 'signed')?.id ?? null;
     const publicPlaybackId = playbackIds.find((entry) => entry.policy === 'public')?.id ?? null;
-    const rejection = rejectMuxPlaybackPolicy(
+    const refusal = muxAssetRefusal(
       lesson.accessLevel,
-      signedPlaybackId,
-      publicPlaybackId,
+      publicPlaybackId ? 'PUBLIC' : signedPlaybackId ? 'SIGNED_ONLY' : 'NONE',
     );
 
-    if (rejection) {
+    if (refusal) {
       // Refused rather than accepted, and noisily rather than quietly. The
       // asset was uploaded with the wrong playback policy, which is a mistake
-      // only a human can correct in Mux - so this fails the delivery, which
+      // only a human can correct - so this fails the delivery, which
       // puts it in the Mux dashboard as a failed webhook next to the asset that
       // caused it. Answering 201 and silently leaving the lesson alone would
-      // hide the problem from everybody. Mux redelivers, so a correctly
-      // configured asset in place of this one is all it takes to recover.
+      // hide the problem from everybody. Mux retrying this delivery does not
+      // help: a replacement asset has its own id and sends its own event.
       const offered = playbackIds.map((entry) => entry.policy ?? 'unknown').join(', ') || 'none';
 
       this.logger.error(
         `Refusing to sync Mux asset ${assetId} to ${lesson.accessLevel} lesson ${lesson.id}: the ` +
-          `asset ${rejection.problem} (playback policies on the asset: ${offered}). ` +
-          `${rejection.reason} ${rejection.remedy}, then redeliver this webhook.`,
+          `asset ${refusal.problem} (playback policies on the asset: ${offered}). ` +
+          formatVideoRemedy(refusal.remedy),
       );
 
       throw new Error(
-        `Mux asset ${assetId} ${rejection.problem}, so it cannot back ${lesson.accessLevel} ` +
-          `lesson ${lesson.id} - ${uncapitalise(rejection.remedy)}`,
+        `Mux asset ${assetId} ${refusal.problem}, so it cannot back ${lesson.accessLevel} ` +
+          `lesson ${lesson.id} - ${uncapitalise(refusal.remedy.fallback)}`,
       );
     }
 
@@ -1150,60 +1149,6 @@ export class WebhooksService {
 /** Lowercases only the first letter, so a remedy can start a clause without flattening `Mux`. */
 function uncapitalise(sentence: string): string {
   return sentence.charAt(0).toLowerCase() + sentence.slice(1);
-}
-
-/**
- * One rule for both access levels: the playback id has to come from the policy
- * the lesson requires, and nothing stands in for it. Returns what is wrong with
- * the asset, or null when it is acceptable.
- *
- * The PAID half stopped trusting that whatever identifier arrived was the right
- * kind; this is the FREE half of the same rule. Taking `playbackIds[0]` blindly
- * used to hand a FREE lesson a signed identifier, which
- * `mapLessonDetail` turns into a plain `stream.mux.com` url that cannot play -
- * and left a lesson's stored id free to disagree with the asset's actual policy.
- */
-function rejectMuxPlaybackPolicy(
-  accessLevel: string,
-  signedPlaybackId: string | null,
-  publicPlaybackId: string | null,
-): { problem: string; reason: string; remedy: string } | null {
-  if (accessLevel === 'PAID') {
-    // A public playback id makes the asset watchable by anyone holding it,
-    // whatever this API serves, and a signed sibling does not take that away -
-    // nothing stops a caller using the public one. So it has to be signed-only.
-    if (publicPlaybackId) {
-      return {
-        problem: 'has a public playback id',
-        reason:
-          'A public playback policy was found on paid content. Anyone holding that id can watch ' +
-          'the video, and a signed playback id alongside it does not take that away.',
-        remedy: 'Re-create the asset in Mux with a signed-only playback policy',
-      };
-    }
-
-    if (!signedPlaybackId) {
-      return {
-        problem: 'has no signed playback id',
-        reason: 'A paid video has no acceptable second choice.',
-        remedy: 'Re-create the asset in Mux with a signed-only playback policy',
-      };
-    }
-
-    return null;
-  }
-
-  if (!publicPlaybackId) {
-    return {
-      problem: 'has no public playback id',
-      reason:
-        'A free lesson is served over a plain, unsigned stream.mux.com url, so an id carrying any ' +
-        'other playback policy would be stored and then silently fail to play.',
-      remedy: 'Give the asset a public playback policy in Mux',
-    };
-  }
-
-  return null;
 }
 
 /** Stripe sends a linked object either expanded or as a bare id. */

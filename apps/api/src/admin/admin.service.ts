@@ -4,7 +4,9 @@ import type { AdminLessonUploadDto, CurriculumMetadata } from '@diaz/shared';
 import {
   clearsMuxPlaybackIdOnPaidTransition,
   createCurriculumTags,
+  formatVideoRemedy,
   isStoredIdentifierAbsent,
+  youTubeToMuxRemedy,
 } from '@diaz/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mapAdminLessonSummary } from '../content/lesson-presentation.js';
@@ -63,7 +65,7 @@ function nextStoredValue(field: string | null | undefined, stored: string | null
  * instead, and that is the useful place for it: the asset id is the operator's
  * record of which upload this lesson came from, it addresses no stream, and
  * redelivering `video.asset.ready` for it is refused by `syncMuxAsset` with the
- * remedy named - re-create the asset with a signed-only playback policy. The
+ * remedy named - a new upload, which gets a signed-only playback policy. The
  * loop an operator can get into here ends at the right instruction rather than
  * at a lesson that quietly plays for free.
  */
@@ -305,10 +307,7 @@ export class AdminService {
     }
 
     if (!isStoredIdentifierAbsent(lesson.youtubeVideoId)) {
-      throw new BadRequestException(
-        'This lesson still holds a YouTube video ID, so it is not a Mux lesson. Change its video ' +
-          'source to Mux and save, then upload the video.',
-      );
+      throw new BadRequestException(formatVideoRemedy(youTubeToMuxRemedy(lesson)));
     }
 
     const upload = await this.muxUploads.createDirectUpload({
