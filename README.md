@@ -725,7 +725,8 @@ routes, because they move paid access and expose billing identifiers; `COACH` ke
 - Each change also carries the `accessVersion` of the member detail the admin confirmed against.
   If the member's access has changed since - another admin, a ban or a lifted ban, a Stripe event,
   or a grant or paid period running out - the API answers 409 and changes nothing, and the page reloads the member so
-  the confirmation says what would happen now. A malformed request body answers 400.
+  the confirmation says what would happen now. If that reload fails, the page keeps the member and
+  the reason for the refusal, and says it may be out of date. A malformed request body answers 400.
 
 Delivery safety:
 
@@ -1553,8 +1554,8 @@ unset throughout and a non-loopback `DATABASE_URL` so every deployment check was
 `pnpm test` runs everything: vitest in `apps/api`, `packages/shared` and `apps/diaz-ondemand-web`,
 and Jest with the `jest-expo` preset in `apps/mobile`, because vitest does not carry React Native's
 transform. The remaining workspaces still have no runner at all. The web suite covers
-`middleware.ts`, the Next and Tailwind configs, helpers in `lib/`, and one page path: the lesson
-editor when the reload after a save fails. For `middleware.ts`: with the coming-soon
+`middleware.ts`, the Next and Tailwind configs, helpers in `lib/`, and one page behavior: the admin
+lesson, course, program, programs-list and member pages when the reload after a save fails. For `middleware.ts`: with the coming-soon
 wall on, every path but `/` must redirect there rather than answer 500, which it did while the
 redirect was a `Response.redirect` whose headers Clerk could not append to. The mobile suite is deliberately small, nine
 tests. Six are from the sign-in entry in "Security Invariants": an unknown address

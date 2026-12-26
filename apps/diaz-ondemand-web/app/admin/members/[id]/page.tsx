@@ -2,16 +2,18 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { AdminMemberDetail, AdminMemberSubscription } from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
 import { EmptyState } from '@/components/empty-state';
+import { ReloadFailedNotice } from '@/components/reload-failed-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardActions } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api-client';
 import { ApiError, messageFrom } from '@/lib/api-shared';
+import { useAdminData } from '@/lib/use-admin-data';
 import {
   describeAccess,
   describeAuditAction,
@@ -62,7 +64,7 @@ function ConfirmedAction({
       onClose();
     } catch (error) {
       // The page reports the failure. A 409 means the member changed and the page
-      // has reloaded them, so this confirmation may now do something else: close it,
+      // has asked for them again, so this confirmation may now do something else: close it,
       // reason and all, so the admin reopens it against the new wording. Otherwise
       // keep the reason so a retry need not retype it.
       if (error instanceof ApiError && error.status === 409) {
@@ -184,8 +186,12 @@ export default function AdminMemberPage() {
   const memberId = params.id;
   const apiFetch = useApiClient();
   const validUntilId = useId();
-  const [member, setMember] = useState<AdminMemberDetail | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const {
+    data: member,
+    loadError,
+    load,
+    replace,
+  } = useAdminData<AdminMemberDetail>(`/admin/members/${memberId}`);
   const [actionError, setActionError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [grantUntil, setGrantUntil] = useState('');
@@ -195,25 +201,6 @@ export default function AdminMemberPage() {
     onOpen: () => setOpenAction(action),
     onClose: () => setOpenAction((current) => (current === action ? null : current)),
   });
-
-  const load = useCallback(async () => {
-    try {
-      setMember(await apiFetch<AdminMemberDetail>(`/admin/members/${memberId}`));
-      setLoadError(null);
-    } catch (requestError) {
-      setLoadError(
-        requestError instanceof ApiError && requestError.status === 403
-          ? 'You do not have admin access for this area.'
-          : requestError instanceof ApiError && requestError.status === 404
-            ? 'This member could not be found.'
-            : 'This member could not be loaded right now.',
-      );
-    }
-  }, [apiFetch, memberId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   /**
    * Every action answers with the member as they now stand; adopt it. Each one
@@ -227,7 +214,7 @@ export default function AdminMemberPage() {
     setStatus(null);
 
     try {
-      setMember(
+      replace(
         await apiFetch<AdminMemberDetail>(`/admin/members/${memberId}/${path}`, {
           method: 'POST',
           body: JSON.stringify({ ...body, accessVersion: member?.accessVersion }),
@@ -245,16 +232,31 @@ export default function AdminMemberPage() {
     }
   };
 
+  // A retry can bring a member whose access has changed, which would reword an open
+  // confirmation. Close it, so the admin reopens it against the new wording.
+  const retry = async () => {
+    await load();
+    setOpenAction(null);
+  };
+
   const grantUntilIso = endOfDayIso(grantUntil);
   const grantDateInvalid = grantUntil !== '' && grantUntilIso === null;
 
-  if (loadError) {
+  // Only a first load that fails has nothing to show. A failed reload is reported
+  // beside the member instead, with the reason for the refusal that asked for it.
+  if (loadError && !member) {
     return (
       <AppShell>
         <EmptyState
           ctaHref="/admin/members"
           ctaLabel="Back to members"
-          description={loadError}
+          description={
+            loadError instanceof ApiError && loadError.status === 403
+              ? 'You do not have admin access for this area.'
+              : loadError instanceof ApiError && loadError.status === 404
+                ? 'This member could not be found.'
+                : 'This member could not be loaded right now.'
+          }
           title="Member unavailable"
         />
       </AppShell>
@@ -305,6 +307,7 @@ export default function AdminMemberPage() {
             ) : null}
           </div>
 
+          {loadError ? <ReloadFailedNotice onRetry={() => void retry()} /> : null}
           {actionError ? (
             <p
               aria-atomic="true"

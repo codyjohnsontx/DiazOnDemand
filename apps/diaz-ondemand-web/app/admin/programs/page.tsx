@@ -6,11 +6,13 @@ import {
   Role,
   getDisciplineLabel,
   type MeDto,
+  type ProgramDto,
   type ProgramWithContentDto,
 } from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
 import { EmptyState } from '@/components/empty-state';
 import { PageHeader } from '@/components/page-header';
+import { ReloadFailedNotice } from '@/components/reload-failed-notice';
 import { SectionHeader } from '@/components/section-header';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -19,6 +21,7 @@ import { Checkbox, Field, Input, Select } from '@/components/ui/field';
 import { List, ListRow } from '@/components/ui/list';
 import { useApiClient } from '@/lib/api-client';
 import { ApiError } from '@/lib/api-shared';
+import { useAdminData } from '@/lib/use-admin-data';
 
 const DEFAULT_PROGRAM_FORM = {
   title: '',
@@ -31,33 +34,13 @@ export default function AdminProgramsPage() {
   const featuredDemoId = 'is-featured-demo';
   const titleInputId = 'program-title';
   const disciplineSelectId = 'program-discipline';
-  const [programs, setPrograms] = useState<ProgramWithContentDto[]>([]);
+  const { data, loadError, load, patch } = useAdminData<ProgramWithContentDto[]>('/admin/programs');
+  const programs = data ?? [];
   const [form, setForm] = useState(DEFAULT_PROGRAM_FORM);
-  const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [role, setRole] = useState<Role | null>(null);
-
-  const load = async () => {
-    try {
-      const data = await apiFetch<ProgramWithContentDto[]>('/admin/programs');
-      setPrograms(data);
-      setError(null);
-    } catch (requestError) {
-      setError(
-        requestError instanceof ApiError && requestError.status === 403
-          ? 'You do not have admin access for this area.'
-          : 'Programs could not be loaded right now.',
-      );
-    }
-  };
-
-  useEffect(() => {
-    void load();
-    // Mount-only load, kept as-is: load is a new closure on every render, so listing it would
-    // re-run this effect after every render, and since load sets state that is an endless fetch loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     apiFetch<MeDto>('/me')
@@ -69,10 +52,11 @@ export default function AdminProgramsPage() {
     event.preventDefault();
     setSubmitting(true);
     setFormError(null);
+    setStatus(null);
     const normalizedTitle = form.title.trim();
 
     try {
-      await apiFetch('/admin/programs', {
+      const created = await apiFetch<ProgramDto>('/admin/programs', {
         method: 'POST',
         body: JSON.stringify({
           title: normalizedTitle,
@@ -84,6 +68,8 @@ export default function AdminProgramsPage() {
         }),
       });
       setForm(DEFAULT_PROGRAM_FORM);
+      setStatus('Program created.');
+      patch((held) => [...held, { ...created, courses: [] }]);
       await load();
     } catch (requestError) {
       setFormError(
@@ -116,8 +102,15 @@ export default function AdminProgramsPage() {
         title="Programs"
       />
 
-      {error ? (
-        <EmptyState description={error} title="Admin unavailable" />
+      {loadError && data === null ? (
+        <EmptyState
+          description={
+            loadError instanceof ApiError && loadError.status === 403
+              ? 'You do not have admin access for this area.'
+              : 'Programs could not be loaded right now.'
+          }
+          title="Admin unavailable"
+        />
       ) : (
         <section className="grid gap-600 xl:grid-cols-split">
           <form className="flex flex-col gap-500" onSubmit={onSubmit}>
@@ -159,6 +152,7 @@ export default function AdminProgramsPage() {
                   setForm((current) => ({ ...current, isFeaturedDemo: event.target.checked }))
                 }
               />
+              {loadError ? <ReloadFailedNotice onRetry={() => void load()} /> : null}
               {formError ? (
                 <p
                   aria-atomic="true"
@@ -169,8 +163,17 @@ export default function AdminProgramsPage() {
                   {formError}
                 </p>
               ) : null}
+              {status ? (
+                <p aria-live="polite" className="text-body-200 text-foreground-success">
+                  {status}
+                </p>
+              ) : null}
               <CardActions>
-                <Button disabled={submitting || !form.title.trim()} type="submit" variant="primary">
+                <Button
+                  disabled={submitting || data === null || !form.title.trim()}
+                  type="submit"
+                  variant="primary"
+                >
                   {submitting ? 'Creating...' : 'Create program'}
                 </Button>
               </CardActions>

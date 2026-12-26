@@ -52,9 +52,10 @@ import {
 /** How many members one search answers with. */
 const MEMBER_SEARCH_LIMIT = 50;
 
+/** Says nothing about what the page shows: its reload comes after this answer and can fail. */
 export const STALE_CONFIRMATION_MESSAGE =
   "This member's access changed after this page loaded, so nothing was changed. " +
-  'The page now shows their current access; check it and confirm again.';
+  'Check their current access and confirm again.';
 
 type MemberRow = User & {
   entitlement: Entitlement | null;

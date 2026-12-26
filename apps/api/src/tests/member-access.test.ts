@@ -12,6 +12,7 @@ import { EntitlementSource, EntitlementTier, MemberAccessAction } from '@diaz/db
 import { Role } from '@diaz/shared';
 import { describe, expect, it } from 'vitest';
 import { AdminController } from '../admin/admin.controller.js';
+import { AdminMembersService } from '../admin/admin-members.service.js';
 import {
   banRecord,
   describeMemberAccess,
@@ -778,5 +779,23 @@ describe('member access request bodies', () => {
       expect(call).toThrow(BadRequestException);
       expect(call).toThrow(fields[index]);
     });
+  });
+});
+
+describe('the refusal of a confirmation that went stale', () => {
+  it('tells the admin what to do without claiming what their page shows', async () => {
+    const member = { id: 'member', bannedAt: null, entitlement: null, subscriptions: [] };
+    const tx = { $executeRaw: async () => 1, user: { findUnique: async () => member } };
+    const service = new AdminMembersService({
+      client: { $transaction: (run: (client: typeof tx) => unknown) => run(tx) },
+    } as never);
+    const actor = { id: 'admin', clerkUserId: 'user_admin', role: Role.ADMIN } as AuthUser;
+
+    // The page reloads after this answer, and that reload can fail.
+    await expect(
+      service.banMember(actor, 'member', { reason: 'Abuse', accessVersion: 'stale' }),
+    ).rejects.toThrow(
+      /^This member's access changed after this page loaded, so nothing was changed\. Check their current access and confirm again\.$/,
+    );
   });
 });

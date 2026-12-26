@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import {
   VideoProvider,
@@ -9,11 +9,14 @@ import {
   getDisciplineLabel,
   hasUnplayableVideoIdentifier,
   programDisciplineToCurriculumDiscipline,
+  type AdminLessonSummary,
   type AdminProgramWithContentDto,
+  type CourseDto,
 } from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
 import { EmptyState } from '@/components/empty-state';
 import { LessonVideoStateBadge, LessonVideoStateNote } from '@/components/lesson-video-state';
+import { ReloadFailedNotice } from '@/components/reload-failed-notice';
 import { SectionHeader } from '@/components/section-header';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -21,6 +24,8 @@ import { Card, CardActions } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
 import { List, ListRow } from '@/components/ui/list';
 import { useApiClient } from '@/lib/api-client';
+import { messageFrom } from '@/lib/api-shared';
+import { useAdminData } from '@/lib/use-admin-data';
 
 const VIDEO_PROVIDER_LABELS: Record<VideoProvider, string> = {
   [VideoProvider.MUX]: 'Mux',
@@ -28,8 +33,12 @@ const VIDEO_PROVIDER_LABELS: Record<VideoProvider, string> = {
   [VideoProvider.NONE]: 'No video',
 };
 
+type AdminCourse = AdminProgramWithContentDto['courses'][number];
+/** What the lesson routes answer: the stored row, with its tags not mapped to a curriculum. */
+type SavedLesson = Omit<AdminLessonSummary, 'curriculum'>;
+
 function getDefaultCurriculum(
-  course: AdminProgramWithContentDto['courses'][number] | null,
+  course: AdminCourse | null,
   program: AdminProgramWithContentDto | null,
 ) {
   return (
@@ -44,12 +53,18 @@ export default function AdminCourseDetailPage() {
   const params = useParams<{ id: string }>();
   const courseId = params.id;
   const apiFetch = useApiClient();
-  const [programs, setPrograms] = useState<AdminProgramWithContentDto[]>([]);
+  const {
+    data: programs,
+    loadError,
+    load,
+    patch,
+  } = useAdminData<AdminProgramWithContentDto[]>('/admin/programs');
   const [newLessonTitle, setNewLessonTitle] = useState('');
   const [status, setStatus] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const courseContext = useMemo(() => {
-    for (const program of programs) {
+    for (const program of programs ?? []) {
       const found = program.courses.find((entry) => entry.id === courseId);
       if (found) {
         return { course: found, program };
@@ -60,68 +75,128 @@ export default function AdminCourseDetailPage() {
   const course = courseContext?.course ?? null;
   const program = courseContext?.program ?? null;
 
-  const load = useCallback(async () => {
-    const data = await apiFetch<AdminProgramWithContentDto[]>('/admin/programs');
-    setPrograms(data);
-  }, [apiFetch]);
+  const patchCourse = (change: (held: AdminCourse) => AdminCourse) =>
+    patch((held) =>
+      held.map((entry) => ({
+        ...entry,
+        courses: entry.courses.map((item) => (item.id === courseId ? change(item) : item)),
+      })),
+    );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  /** Runs one save and reports it. A refusal is reported in place of the last message. */
+  const attempt = async (save: () => Promise<string>, failed: string) => {
+    setActionError(null);
+    setStatus(null);
 
-  const createLesson = async (event: FormEvent) => {
-    event.preventDefault();
-    await apiFetch('/admin/lessons', {
-      method: 'POST',
-      body: JSON.stringify({
-        courseId,
-        title: newLessonTitle,
-        description: '',
-        orderIndex: (course?.lessons.length ?? 0) + 1,
-        isPublished: false,
-        accessLevel: 'FREE',
-        videoProvider: VideoProvider.NONE,
-        curriculum: getDefaultCurriculum(course ?? null, program ?? null),
-      }),
-    });
-    setNewLessonTitle('');
-    setStatus('Lesson created.');
+    try {
+      setStatus(await save());
+    } catch (requestError) {
+      setActionError(messageFrom(requestError, failed));
+      return;
+    }
+
     await load();
+  };
+
+  const createLesson = (event: FormEvent) => {
+    event.preventDefault();
+    return attempt(async () => {
+      const curriculum = getDefaultCurriculum(course, program);
+      const created = await apiFetch<SavedLesson>('/admin/lessons', {
+        method: 'POST',
+        body: JSON.stringify({
+          courseId,
+          title: newLessonTitle,
+          description: '',
+          orderIndex: (course?.lessons.length ?? 0) + 1,
+          isPublished: false,
+          accessLevel: 'FREE',
+          videoProvider: VideoProvider.NONE,
+          curriculum,
+        }),
+      });
+      setNewLessonTitle('');
+      patchCourse((held) => ({ ...held, lessons: [...held.lessons, { ...created, curriculum }] }));
+      return 'Lesson created.';
+    }, 'Lesson could not be created.');
   };
 
   const togglePublish = async () => {
     if (!course) return;
-    await apiFetch(`/admin/courses/${course.id}/publish`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isPublished: !course.isPublished }),
-    });
-    setStatus(course.isPublished ? 'Course moved to draft.' : 'Course published.');
-    await load();
+    await attempt(
+      async () => {
+        const saved = await apiFetch<CourseDto>(`/admin/courses/${course.id}/publish`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isPublished: !course.isPublished }),
+        });
+        patchCourse((held) => ({ ...held, ...saved }));
+        return course.isPublished ? 'Course moved to draft.' : 'Course published.';
+      },
+      course.isPublished ? 'Course could not be moved to draft.' : 'Course could not be published.',
+    );
   };
 
   const moveLesson = async (lessonId: string, direction: -1 | 1) => {
     if (!course) return;
     const sorted = [...course.lessons].sort((left, right) => left.orderIndex - right.orderIndex);
     const index = sorted.findIndex((lesson) => lesson.id === lessonId);
+    const moved = sorted[index];
     const target = sorted[index + direction];
 
-    if (!target || !sorted[index]) {
+    if (!target || !moved) {
       return;
     }
 
-    await Promise.all([
-      apiFetch(`/admin/lessons/${sorted[index].id}`, {
+    const saveOrder = (id: string, orderIndex: number) =>
+      apiFetch(`/admin/lessons/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ orderIndex: target.orderIndex }),
-      }),
-      apiFetch(`/admin/lessons/${target.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ orderIndex: sorted[index].orderIndex }),
-      }),
-    ]);
-    setStatus('Lesson order updated.');
-    await load();
+        body: JSON.stringify({ orderIndex }),
+      });
+
+    await attempt(async () => {
+      // Two saves, and one can be refused after the other went through. Wait for
+      // both, and keep the held order unless both were stored, so moving the
+      // lesson again sends the whole swap.
+      const results = await Promise.allSettled([
+        saveOrder(moved.id, target.orderIndex),
+        saveOrder(target.id, moved.orderIndex),
+      ]);
+      const refused = results.find((result) => result.status === 'rejected');
+      if (refused) throw refused.reason;
+      const swapped = new Map([
+        [moved.id, target.orderIndex],
+        [target.id, moved.orderIndex],
+      ]);
+      patchCourse((held) => ({
+        ...held,
+        lessons: held.lessons.map((entry) => ({
+          ...entry,
+          orderIndex: swapped.get(entry.id) ?? entry.orderIndex,
+        })),
+      }));
+      return 'Lesson order updated.';
+    }, 'Lesson order could not be updated.');
   };
+
+  // Only a first load that fails has nothing to show.
+  if (loadError && programs === null) {
+    return (
+      <AppShell>
+        <EmptyState
+          description="This course could not be loaded right now."
+          title="Course unavailable"
+        />
+      </AppShell>
+    );
+  }
+
+  if (programs === null) {
+    return (
+      <AppShell>
+        <p className="text-body-200 text-foreground-faint">Loading course...</p>
+      </AppShell>
+    );
+  }
 
   if (!course) {
     return (
@@ -162,6 +237,17 @@ export default function AdminCourseDetailPage() {
               {course.isPublished ? 'Move to draft' : 'Publish course'}
             </Button>
           </CardActions>
+          {loadError ? <ReloadFailedNotice onRetry={() => void load()} /> : null}
+          {actionError ? (
+            <p
+              aria-atomic="true"
+              aria-live="assertive"
+              className="text-body-200 text-foreground-critical"
+              role="alert"
+            >
+              {actionError}
+            </p>
+          ) : null}
           {status ? (
             <p aria-live="polite" className="text-body-200 text-foreground-success">
               {status}
