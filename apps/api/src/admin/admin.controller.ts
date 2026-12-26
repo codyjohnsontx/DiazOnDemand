@@ -35,19 +35,23 @@ import { AdminMembersService } from './admin-members.service.js';
 import { AdminService } from './admin.service.js';
 
 /**
- * A member-access request body, or a 400 naming what is wrong with it. A bare
- * `parse` lets the ZodError reach Nest's default filter as a 500, and the
- * members screen then shows a generic failure instead of the reason.
+ * An admin request body, or a 400 saying what is wrong with it. A bare `parse`
+ * lets the ZodError reach Nest's default filter as a 500, and the page then
+ * shows "Internal server error" instead of the reason.
+ *
+ * A message the schema wrote is a sentence and is answered as written. One of
+ * Zod's own ("Required") only makes sense beside the field it is about, so it
+ * is answered with that field's name in front.
  */
-function parseMemberAccessBody<T extends z.ZodTypeAny>(schema: T, body: unknown): z.output<T> {
-  const parsed = schema.safeParse(body);
+function parseBody<T extends z.ZodTypeAny>(schema: T, body: unknown): z.output<T> {
+  const parsed = schema.safeParse(body, {
+    errorMap: (issue, context) => ({
+      message: (issue.path.length ? `${issue.path.join('.')}: ` : '') + context.defaultError,
+    }),
+  });
 
   if (!parsed.success) {
-    throw new BadRequestException(
-      parsed.error.issues
-        .map((issue) => (issue.path.length ? `${issue.path.join('.')}: ` : '') + issue.message)
-        .join('; '),
-    );
+    throw new BadRequestException(parsed.error.issues.map((issue) => issue.message).join('; '));
   }
 
   return parsed.data;
@@ -71,13 +75,13 @@ export class AdminController {
 
   @Post('programs')
   createProgram(@Body() body: unknown) {
-    const payload = adminCreateProgramSchema.parse(body);
+    const payload = parseBody(adminCreateProgramSchema, body);
     return this.adminService.createProgram(payload);
   }
 
   @Patch('programs/:id')
   updateProgram(@Param('id') id: string, @Body() body: unknown) {
-    const payload = adminUpdateProgramSchema.parse(body);
+    const payload = parseBody(adminUpdateProgramSchema, body);
     return this.adminService.updateProgram(id, payload);
   }
 
@@ -93,7 +97,7 @@ export class AdminController {
 
   @Post('courses')
   createCourse(@Body() body: unknown) {
-    const payload = adminCreateCourseSchema.parse(body);
+    const payload = parseBody(adminCreateCourseSchema, body);
     const { programId, ...rest } = payload;
 
     return this.adminService.createCourse({
@@ -104,7 +108,7 @@ export class AdminController {
 
   @Patch('courses/:id')
   updateCourse(@Param('id') id: string, @Body() body: unknown) {
-    const payload = adminUpdateCourseSchema.parse(body);
+    const payload = parseBody(adminUpdateCourseSchema, body);
     const { programId, ...rest } = payload;
 
     return this.adminService.updateCourse(id, {
@@ -125,7 +129,7 @@ export class AdminController {
 
   @Post('lessons')
   createLesson(@Body() body: unknown) {
-    const payload = adminCreateLessonSchema.parse(body);
+    const payload = parseBody(adminCreateLessonSchema, body);
     const { courseId, curriculum, ...rest } = payload;
 
     return this.adminService.createLesson(
@@ -156,7 +160,7 @@ export class AdminController {
 
   @Patch('lessons/:id')
   updateLesson(@Param('id') id: string, @Body() body: unknown) {
-    const payload = adminUpdateLessonSchema.parse(body);
+    const payload = parseBody(adminUpdateLessonSchema, body);
     const { courseId, curriculum, ...rest } = payload;
 
     return this.adminService.updateLesson(
@@ -208,7 +212,7 @@ export class AdminController {
     return this.adminMembersService.grantAccess(
       actor,
       id,
-      parseMemberAccessBody(adminGrantMemberAccessSchema, body),
+      parseBody(adminGrantMemberAccessSchema, body),
     );
   }
 
@@ -222,28 +226,20 @@ export class AdminController {
     return this.adminMembersService.revokeAccess(
       actor,
       id,
-      parseMemberAccessBody(adminRevokeMemberAccessSchema, body),
+      parseBody(adminRevokeMemberAccessSchema, body),
     );
   }
 
   @Roles(Role.ADMIN)
   @Post('members/:id/ban')
   banMember(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.adminMembersService.banMember(
-      actor,
-      id,
-      parseMemberAccessBody(adminBanMemberSchema, body),
-    );
+    return this.adminMembersService.banMember(actor, id, parseBody(adminBanMemberSchema, body));
   }
 
   @Roles(Role.ADMIN)
   @Post('members/:id/unban')
   liftMemberBan(@CurrentUser() actor: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.adminMembersService.liftBan(
-      actor,
-      id,
-      parseMemberAccessBody(adminLiftBanSchema, body),
-    );
+    return this.adminMembersService.liftBan(actor, id, parseBody(adminLiftBanSchema, body));
   }
 
   @Roles(Role.ADMIN)
@@ -256,7 +252,7 @@ export class AdminController {
     return this.adminMembersService.restoreAccess(
       actor,
       id,
-      parseMemberAccessBody(adminRestoreMemberAccessSchema, body),
+      parseBody(adminRestoreMemberAccessSchema, body),
     );
   }
 }

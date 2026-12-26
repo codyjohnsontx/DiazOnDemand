@@ -59,6 +59,11 @@ export default function FavoritesPage() {
     }
   };
 
+  // A list that failed to load is not an empty one: saying "No saved lessons yet"
+  // beside the error tells a member their saved lessons are gone. Signed out is
+  // different, because the empty state is where the sign-in link is.
+  const showEmptyState = favorites.length === 0 && (requiresSignIn || !error);
+
   return (
     <AppShell>
       <PageHeader title="Favorites" />
@@ -69,19 +74,21 @@ export default function FavoritesPage() {
         </p>
       ) : null}
 
-      {favorites.length === 0 ? (
+      {showEmptyState ? (
         <EmptyState
           ctaHref={requiresSignIn ? '/sign-in' : '/library'}
           ctaLabel={requiresSignIn ? 'Sign in' : 'Browse library'}
           title={requiresSignIn ? 'Sign in to use favorites' : 'No saved lessons yet'}
         />
-      ) : (
+      ) : null}
+
+      {favorites.length > 0 ? (
         <List>
           {favorites.map((favorite) => (
             <FavoriteRow favorite={favorite} key={favorite.id} onRemove={removeFavorite} />
           ))}
         </List>
-      )}
+      ) : null}
     </AppShell>
   );
 }
