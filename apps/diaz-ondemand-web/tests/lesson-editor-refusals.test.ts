@@ -136,7 +136,7 @@ describe('a save the lesson editor could not make', () => {
     refuseSaveWith = refusedWith(400, 'Enter a title.');
     await click('Save lesson');
 
-    const [refusal] = alerts();
+    const refusal = container.querySelector('[role="alert"]')!;
     expect(refusal.textContent).toBe('Lesson could not be saved. Enter a title.');
     expect(refusal.className).toContain('text-foreground-critical');
     expect(refusal.getAttribute('aria-live')).toBe('assertive');
