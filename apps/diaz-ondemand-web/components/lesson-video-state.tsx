@@ -12,9 +12,10 @@ import { Badge, type BadgeVariant } from '@/components/ui/badge';
  *
  * `resolveLessonVideoState` in `@diaz/shared` decides the state from the row;
  * this file words it for both surfaces, so the course lesson rows and the
- * lesson editor cannot describe the same row two ways. The operator is meant to learn what happened to an upload from here and
- * never from the Mux dashboard, which is why FAILED carries Mux's own message
- * and the replacement case says outright that the previous video still plays.
+ * lesson editor cannot describe the same row two ways. The operator is meant to
+ * learn what happened to an upload from here and never from the Mux dashboard,
+ * which is why FAILED carries Mux's own message and the replacement case says
+ * outright that the previous video still plays.
  */
 const STATE_BADGES: Record<LessonVideoState, { label: string; variant: BadgeVariant }> = {
   [LessonVideoState.NONE]: { label: 'No video', variant: 'neutral' },

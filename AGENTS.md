@@ -714,7 +714,7 @@ a `video.asset.errored` for an asset the lesson has already moved on from - it h
 upload id - is skipped rather than re-raising FAILED over the retry. `resolveLessonVideoState` in `@diaz/shared` is the only place that
 turns the five stored fields into NONE / UPLOADING / PROCESSING / READY / FAILED, with FAILED and
 UPLOADING outranking READY so a replacement in flight over a playing lesson is legible;
-`lesson-video-state.tsx` is the only place that words them, for both admin surfaces.
+`lesson-video-state.tsx` shows them on both admin surfaces, with instructions from `video-remedy.ts`.
 Replacement retires the old playback id at `asset_created`, not at the upload request, for the
 reason the FREE -> PAID flip retires it; the previous asset is deliberately left in Mux. The
 playback policy is chosen from the tier when the upload is created (`playbackPolicyForAccessLevel`)

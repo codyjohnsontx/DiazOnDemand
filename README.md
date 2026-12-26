@@ -368,10 +368,9 @@ dashboard. **Upload video** on `/admin/lessons/:id` asks `POST /admin/lessons/:i
 for a Mux direct upload, sends the file from the browser to the one-off signed URL Mux answers
 (a single `PUT` with progress, no upload library), and then polls `GET /admin/lessons/:id` until
 the webhooks have finished - every 4 seconds for the first two minutes, every 30 seconds after
-that, and not at all after 30 minutes, when the editor says so: a lesson waiting for its playback ID is
-told to reload, one still waiting for its file is pointed at the upload steps. The API chooses the asset's playback policy from the lesson's tier
-before the file exists - `signed` for `PAID`, `public` for `FREE` - and sets the lesson id as the
-asset's `passthrough`. No Mux credential reaches the browser; the route sits behind the same
+that, and not at all after 30 minutes, when the editor says so and what to do next. The API chooses
+the asset's playback policy from the lesson's tier before the file exists - `signed` for `PAID`,
+`public` for `FREE` - and sets the lesson id as the asset's `passthrough`. No Mux credential reaches the browser; the route sits behind the same
 `ADMIN`/`COACH` guards as the other content admin routes, and `MUX_TOKEN_ID` / `MUX_TOKEN_SECRET` are
 read only on the server, per request, so a process without them still boots and answers this one
 route 503.
@@ -379,8 +378,8 @@ route 503.
 Two columns on `Lesson` carry the upload, both Mux-issued facts rather than a status:
 `muxUploadId`, held only from the request until `video.upload.asset_created` exchanges it for the
 asset id, and `muxVideoError`, the last failure Mux reported. Staff see **one state per lesson**,
-derived by `resolveLessonVideoState` in `packages/shared` and worded in one component
-(`apps/diaz-ondemand-web/components/lesson-video-state.tsx`) for both admin surfaces:
+derived by `resolveLessonVideoState` in `packages/shared` and shown by one component
+(`apps/diaz-ondemand-web/components/lesson-video-state.tsx`) on both admin surfaces:
 
 | State              | Row                                                                | Badge                             |
 | ------------------ | ------------------------------------------------------------------ | --------------------------------- |
@@ -826,9 +825,8 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
   The sync **refuses** a lesson that still holds a `youtubeVideoId`: one lesson cannot be served
   by two providers, and completing it would violate `lesson_video_provider_consistency_chk` and
   turn every redelivery into an opaque 500. It logs the reason and throws, so it shows up as a
-  failed delivery in the Mux dashboard next to the asset. The
-  way out is in the logged refusal and in the lesson editor, both from `youTubeToMuxRemedy` in
-  `packages/shared/src/video-remedy.ts`.
+  failed delivery in the Mux dashboard next to the asset. The way out is in the logged refusal and
+  in the lesson editor, both from `youTubeToMuxRemedy` in `packages/shared/src/video-remedy.ts`.
   A lesson holding the asset id with no playback id yet is the **waiting-for-Mux** state - see
   "Catalogue Video States" above. It is normal: Mux issues the playback id later. It is also
   where a lesson lands when `video.asset.ready` was delivered _before_ the asset id was pasted
