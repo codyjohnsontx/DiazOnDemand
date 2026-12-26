@@ -771,7 +771,7 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
 - Lessons store `muxAssetId` and `muxPlaybackId`.
 - API returns `playbackUrl` for clients to treat as an opaque playback source.
 - Free lessons use a public playback URL; premium lessons use a signed playback URL.
-- **A `PAID` lesson's provider identifiers are withheld from every unauthenticated payload.**
+- **A `PAID` lesson's provider identifiers are withheld from every non-admin payload.**
   This is the full text of the rule; `AGENTS.md` carries only the short form.
   `/programs`, `/programs/:id` and `/courses/:id` need no authentication, and neither
   playback identifier is a name for a video, each is the whole address of one: on an asset
