@@ -12,10 +12,13 @@ import {
   // against it, and TypeScript refuses to compare a string enum with a bare
   // string literal.
   AccessLevel,
+  PREMIUM_WARNINGS,
+  UNSAVED_YOUTUBE_REMEDY,
   VideoProvider,
   clearsMuxPlaybackIdOnPaidTransition,
   createDefaultCurriculum,
   curriculumDisciplineKeys,
+  formatVideoRemedy,
   getCurriculumPhaseLabel,
   getCurriculumLevelKeys,
   getCurriculumPhaseKeys,
@@ -29,7 +32,9 @@ import {
   isStoredIdentifierAbsent,
   lessonEditorFieldsAfterRowChange,
   lessonEditorFieldsAfterSave,
+  premiumClearStatus,
   programDisciplineToCurriculumDiscipline,
+  youTubeToMuxRemedy,
 } from '@diaz/shared';
 import { AppShell } from '@/components/app-shell';
 import { EmptyState } from '@/components/empty-state';
@@ -41,43 +46,7 @@ import { Card, CardActions } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api-client';
 
-// What forces the clear is stated flatly, because it holds either way: nothing
-// on the lesson records the asset's playback policy. The two things that would
-// make the cleared ID watchable by a stranger are stated as the separate
-// conditions they are - the asset being public-policy, and the lesson having
-// been published while it was free - because a stranger needs both.
-const PAID_CLEAR_STATUS =
-  'Lesson saved as premium, and the Mux playback ID was cleared. A public-policy Mux asset ' +
-  'cannot back premium content, and nothing on the lesson records which policy this asset ' +
-  'carries, so the ID is cleared rather than kept. If the asset is public-policy, that ID plays ' +
-  'for anyone holding it - and if the lesson was ever published while it was free, everyone who ' +
-  'browsed the catalogue holds it and it cannot be recalled. ';
-
-// Both remedies below follow one shape: the step that always applies, then a
-// conditional shortcut where there is one, then a fallback that works in every
-// state which can reach that branch. A conditional step with nothing under it
-// can only fail an operator it does not happen to describe, and neither the row
-// nor the form can say which playback policy an asset carries.
-//
-// The shortcut here is redelivery: an asset that is already signed-only is
-// accepted by the webhook and gives back the same playback ID, so a re-create
-// would be a re-upload the video never needed.
-const PAID_CLEAR_REMEDY_KEPT_ASSET =
-  'Redeliver video.asset.ready from the Mux dashboard first - if the asset is already ' +
-  'signed-only that restores its playback ID. If it carries a public playback policy the ' +
-  'redelivery is refused; re-create the asset in Mux with a signed-only playback policy, paste ' +
-  'its asset ID here, and video.asset.ready will fill in the new playback ID.';
-
-// This branch is reached only when the lesson stored no asset ID, so it cannot
-// presuppose one. Dropping to no video source also takes the Mux asset ID field
-// off this page, and both paths need it back, so that step is named before the
-// branch rather than inside the shortcut.
-const PAID_CLEAR_REMEDY_RESET_SOURCE =
-  'Video source was reset to No video source, because the lesson had no Mux asset ID to keep. ' +
-  'Set Video source back to Mux to bring the asset ID field back. If you still have that asset ' +
-  'in Mux, paste its asset ID and save, then redeliver video.asset.ready from the Mux ' +
-  'dashboard. Otherwise re-create it in Mux with a signed-only playback policy and save the ' +
-  'new asset ID.';
+// Every remedy this page shows is derived in `@diaz/shared`, in `video-remedy.ts`.
 
 type LessonEditorForm = {
   title: string;
@@ -330,16 +299,10 @@ export default function AdminLessonDetailPage() {
       //
       // Which remedy applies is the API's answer as well. `planPaidAccessTransition`
       // is what decides whether the lesson keeps MUX or drops to no video source,
-      // and the saved row it returns carries the result, so the remedy is chosen by
-      // reading that rather than by re-deriving the rule here. A client-side copy
-      // of it would have nothing to catch the two drifting apart.
+      // and the saved row it returns carries the result, so the remedy is derived
+      // from that row.
       setStatus(
-        saved?.muxPlaybackIdClearedForPaidAccess
-          ? PAID_CLEAR_STATUS +
-              (saved.videoProvider === VideoProvider.NONE
-                ? PAID_CLEAR_REMEDY_RESET_SOURCE
-                : PAID_CLEAR_REMEDY_KEPT_ASSET)
-          : 'Lesson saved.',
+        saved?.muxPlaybackIdClearedForPaidAccess ? premiumClearStatus(saved) : 'Lesson saved.',
       );
       // Adopt the row the API answered, before `load()` is even started. The
       // effect below repopulates this form from `/admin/programs`, and until that
@@ -466,16 +429,7 @@ export default function AdminLessonDetailPage() {
           </Field>
           <div className="grid gap-400 md:grid-cols-split">
             <Field
-              error={
-                willClearMuxPlaybackId
-                  ? 'Saving will clear the Mux playback ID. A public-policy Mux asset cannot back ' +
-                    'premium content, and nothing on the lesson records which policy this asset ' +
-                    'carries, so the ID is cleared rather than kept. If the asset is public-policy, ' +
-                    'that ID plays for anyone holding it - and if this lesson was ever published while ' +
-                    'it was free, everyone who browsed the catalogue holds it and it cannot be ' +
-                    'recalled. A premium lesson needs a signed-only Mux asset.'
-                  : undefined
-              }
+              error={willClearMuxPlaybackId ? formatVideoRemedy(PREMIUM_WARNINGS.MUX) : undefined}
               htmlFor={accessLevelInputId}
               label="Access level"
             >
@@ -525,8 +479,11 @@ export default function AdminLessonDetailPage() {
               />
             ) : (
               <p className="text-body-200 text-foreground-faint">
-                This lesson uses a YouTube video. To upload a video to Mux instead, set Video source
-                to Mux playback and save, then the upload control appears here.
+                {formatVideoRemedy(
+                  isStoredIdentifierAbsent(lesson.youtubeVideoId)
+                    ? UNSAVED_YOUTUBE_REMEDY
+                    : youTubeToMuxRemedy(lesson),
+                )}
               </p>
             )}
           </div>
@@ -588,7 +545,7 @@ export default function AdminLessonDetailPage() {
               }
               help={
                 showPaidYoutubeExposureNote
-                  ? "Premium does not protect a YouTube video. This ID is the video's permanent address and premium playback embeds that same public ID. If this lesson was ever published while it was free, everyone who browsed the catalogue holds this ID and it cannot be recalled. Only YouTube Studio can restrict the video."
+                  ? formatVideoRemedy(PREMIUM_WARNINGS.YOUTUBE)
                   : undefined
               }
               htmlFor={youtubeVideoInputId}

@@ -1,0 +1,221 @@
+import { AccessLevel, VideoProvider } from './enums.js';
+import {
+  isStoredIdentifierAbsent,
+  LessonVideoState,
+  resolveLessonVideoState,
+} from './video-source.js';
+
+/**
+ * What to tell staff about a lesson's video, and the only place that decides it.
+ * The admin pages, the Mux webhook refusals and the upload refusal all read here.
+ *
+ * Every remedy has three parts, in this order:
+ *
+ * - `rule`: what is true of this lesson, whatever the operator does next.
+ * - `shortcut`: a cheaper way out that only works in some cases, so it always
+ *   carries its condition. Null when it is known not to work.
+ * - `fallback`: one instruction with no condition, which works in every state
+ *   that reaches it.
+ *
+ * What holds that together: the tables below are `Record`s over closed sets, so a
+ * new access level, provider, playback policy or video state does not compile
+ * until it has an answer, and `fallback` cannot be left out. Types cannot say that
+ * an instruction is one the product accepts. `video-remedy.test.ts` walks every
+ * combination, and `apps/api/src/tests/video-remedy.test.ts` checks the shortcut
+ * and the fallback against the webhook and the upload route that carry them out.
+ */
+export type VideoRemedy = { rule: string; shortcut: string | null; fallback: string };
+
+/**
+ * The playback policies an asset carries. The lesson row never records them, so a
+ * remedy built from a row alone is UNKNOWN; only the webhook sees the asset.
+ * PUBLIC means any public playback id, a signed one beside it included, because
+ * the public one is usable either way.
+ */
+export type MuxAssetPolicy = 'UNKNOWN' | 'PUBLIC' | 'SIGNED_ONLY' | 'NONE';
+
+type LessonVideoRow = Parameters<typeof resolveLessonVideoState>[0] & {
+  accessLevel: `${AccessLevel}`;
+};
+
+type RemedyState = {
+  accessLevel: `${AccessLevel}`;
+  assetIdStored: boolean;
+  policy: MuxAssetPolicy;
+};
+
+function remedyState(lesson: LessonVideoRow): RemedyState {
+  return {
+    accessLevel: lesson.accessLevel,
+    assetIdStored: !isStoredIdentifierAbsent(lesson.muxAssetId),
+    policy: 'UNKNOWN',
+  };
+}
+
+/** The asset each access level needs. `refuses` is the rule `syncMuxAsset` enforces. */
+const REQUIRED_ASSET: Record<
+  `${AccessLevel}`,
+  { rule: string; condition: string; policy: string; refuses: Record<MuxAssetPolicy, boolean> }
+> = {
+  PAID: {
+    rule: 'A premium lesson needs a signed-only asset, and an asset carrying a public playback ID is refused.',
+    condition: 'is Ready in Mux and signed-only',
+    policy: 'a signed-only playback policy',
+    refuses: { UNKNOWN: false, PUBLIC: true, SIGNED_ONLY: false, NONE: true },
+  },
+  FREE: {
+    rule:
+      'A free lesson is served over a plain, unsigned stream.mux.com url, so it needs an asset ' +
+      'carrying a public playback ID, and an asset without one is refused.',
+    condition: 'is Ready in Mux with a public playback ID',
+    policy: 'a public playback policy',
+    refuses: { UNKNOWN: false, PUBLIC: false, SIGNED_ONLY: true, NONE: true },
+  },
+};
+
+/**
+ * The fallback is an upload from the lesson editor, not a new asset made in Mux:
+ * the API picks the policy from the access level, and the upload binds itself to
+ * the lesson, so it needs neither the old asset nor its ID.
+ */
+function assetRemedy({ accessLevel, assetIdStored, policy }: RemedyState): VideoRemedy {
+  const required = REQUIRED_ASSET[accessLevel];
+  const shortcut = assetIdStored
+    ? `Redeliver video.asset.ready from the Mux dashboard first if the stored asset ${required.condition}.`
+    : `If you still have the asset and it ${required.condition}, set Video source to Mux playback, ` +
+      'paste its asset ID and save, then redeliver video.asset.ready from the Mux dashboard.';
+
+  return {
+    rule: required.rule,
+    shortcut: required.refuses[policy] ? null : shortcut,
+    fallback: `Upload the video again in the lesson editor, which creates an asset with ${required.policy}.`,
+  };
+}
+
+/**
+ * The fallback goes through No video source, because the editor refuses to save a
+ * Mux lesson holding neither Mux identifier, and a YouTube lesson often has none.
+ */
+function leaveYouTubeRemedy({ accessLevel, assetIdStored }: RemedyState): VideoRemedy {
+  return {
+    rule: 'This lesson uses a YouTube video, and a lesson cannot use YouTube and Mux at once.',
+    shortcut: assetIdStored
+      ? `If the stored Mux asset ${REQUIRED_ASSET[accessLevel].condition}, set Video source to Mux ` +
+        'playback and save, then redeliver video.asset.ready from the Mux dashboard.'
+      : null,
+    fallback:
+      'To use Mux instead, set Video source to No video source in the lesson editor and save, then ' +
+      'upload the video there. Members see the lesson as not filmed until the new video is ready.',
+  };
+}
+
+/** A YouTube lesson has no upload control; saving it is what drops the Mux upload. */
+function dropMuxUploadRemedy(): VideoRemedy {
+  return {
+    rule: 'This lesson uses a YouTube video, so this Mux upload does not affect it.',
+    shortcut: null,
+    fallback: 'Save the lesson in the lesson editor to clear this message.',
+  };
+}
+
+type LessonProvider = Exclude<VideoProvider, VideoProvider.NONE>;
+
+const REMEDIES: Record<
+  LessonVideoState,
+  Record<LessonProvider, (state: RemedyState) => VideoRemedy>
+> = {
+  [LessonVideoState.NONE]: { MUX: assetRemedy, YOUTUBE: leaveYouTubeRemedy },
+  [LessonVideoState.PROCESSING]: { MUX: assetRemedy, YOUTUBE: leaveYouTubeRemedy },
+  [LessonVideoState.READY]: { MUX: assetRemedy, YOUTUBE: leaveYouTubeRemedy },
+  [LessonVideoState.UPLOADING]: {
+    MUX: () => ({
+      rule: 'Mux is waiting for the file.',
+      shortcut: 'If it is still being sent, leave that page open until it finishes.',
+      fallback:
+        'To start over, choose the file again in the lesson editor; the earlier upload link expires on its own.',
+    }),
+    YOUTUBE: dropMuxUploadRemedy,
+  },
+  [LessonVideoState.FAILED]: {
+    MUX: () => ({
+      rule: 'A failed upload cannot be resumed.',
+      shortcut: null,
+      fallback:
+        'Choose the file again in the lesson editor to retry; a new upload clears this message.',
+    }),
+    YOUTUBE: dropMuxUploadRemedy,
+  },
+};
+
+/**
+ * The remedy for a lesson as stored. A stored YouTube id decides the provider, by
+ * the same test `syncMuxAsset` refuses on, so the two cannot disagree on a row.
+ */
+export function videoRemedy(lesson: LessonVideoRow): VideoRemedy {
+  const provider = isStoredIdentifierAbsent(lesson.youtubeVideoId)
+    ? VideoProvider.MUX
+    : VideoProvider.YOUTUBE;
+
+  return REMEDIES[resolveLessonVideoState(lesson).state][provider](remedyState(lesson));
+}
+
+/** For a YouTube lesson that was offered a Mux video, whatever upload it also records. */
+export function youTubeToMuxRemedy(lesson: LessonVideoRow): VideoRemedy {
+  return leaveYouTubeRemedy(remedyState(lesson));
+}
+
+/** The remedy for an asset the webhook has just looked at. */
+export function muxAssetRemedy(
+  accessLevel: `${AccessLevel}`,
+  policy: Exclude<MuxAssetPolicy, 'UNKNOWN'>,
+): VideoRemedy {
+  return assetRemedy({ accessLevel, assetIdStored: true, policy });
+}
+
+export function formatVideoRemedy({ rule, shortcut, fallback }: VideoRemedy): string {
+  return [rule, shortcut, fallback].filter(Boolean).join(' ');
+}
+
+/** What staff need to know before saving a lesson as premium, by what it plays now. */
+export const PREMIUM_WARNINGS = {
+  // What forces the clear is stated flatly, because it holds either way. That a
+  // stranger can watch the video takes two more things, a public-policy asset and
+  // a lesson published while it was free, so those stay conditions.
+  [VideoProvider.MUX]: {
+    rule:
+      `Saving will clear the Mux playback ID. ${REQUIRED_ASSET.PAID.rule} Nothing on the lesson ` +
+      'records which policy this asset carries, so the ID is cleared rather than kept. If the asset ' +
+      'is public-policy, that ID plays for anyone holding it - and if this lesson was ever published ' +
+      'while it was free, everyone who browsed the catalogue holds it and it cannot be recalled.',
+    shortcut: null,
+    fallback: 'The steps to get the video back appear once the lesson is saved.',
+  },
+  [VideoProvider.YOUTUBE]: {
+    rule:
+      "Premium does not protect a YouTube video. This ID is the video's permanent address and " +
+      'premium playback embeds that same public ID. If this lesson was ever published while it was ' +
+      'free, everyone who browsed the catalogue holds this ID and it cannot be recalled.',
+    shortcut: null,
+    fallback: 'Only YouTube Studio can restrict the video.',
+  },
+  [VideoProvider.NONE]: null,
+} satisfies Record<VideoProvider, VideoRemedy | null>;
+
+/** After a save that cleared the playback id. The reason was given before it, in `PREMIUM_WARNINGS`. */
+export function premiumClearStatus(saved: LessonVideoRow): string {
+  const reset = isStoredIdentifierAbsent(saved.muxAssetId)
+    ? ' Video source was reset to No video source, because the lesson had no Mux asset ID to keep.'
+    : '';
+
+  return (
+    `Lesson saved as premium, and the Mux playback ID was cleared.${reset} ` +
+    formatVideoRemedy(videoRemedy(saved))
+  );
+}
+
+/** For a lesson that is not a YouTube lesson while the form's unsaved Video source says YouTube. */
+export const UNSAVED_YOUTUBE_REMEDY: VideoRemedy = {
+  rule: 'The upload control is hidden while Video source is set to YouTube.',
+  shortcut: null,
+  fallback: 'Set Video source to Mux playback to bring it back; no save is needed.',
+};

@@ -244,7 +244,9 @@ describe('AdminService.createLessonUpload', () => {
     });
 
     await expect(admin.createLessonUpload('lesson-1')).rejects.toBeInstanceOf(BadRequestException);
-    await expect(admin.createLessonUpload('lesson-1')).rejects.toThrow(/video source to Mux/);
+    await expect(admin.createLessonUpload('lesson-1')).rejects.toThrow(
+      /Video source to No video source/,
+    );
     expect(mux.createDirectUpload).not.toHaveBeenCalled();
   });
 

@@ -355,10 +355,10 @@ lesson held the asset ID. The webhook answers 201 for an asset no lesson matches
 retries it. **Remedy:** if the asset is already Ready in Mux _and_ carries the playback policy
 the lesson's access level requires - signed-only for `PAID`, public for `FREE`, see "Video
 Notes" below - redeliver its `video.asset.ready` event from the Mux dashboard now that the
-lesson holds the asset ID. For any other asset that redelivery is refused every time, and the fix
-is the asset itself: re-create it signed-only for a premium lesson, give it a public playback policy
-for a free one. Both admin surfaces say exactly that, from one shared component
-(`apps/diaz-ondemand-web/components/awaiting-mux-playback-note.tsx`), so the two cannot drift.
+lesson holds the asset ID. For any other asset that redelivery is refused every time; upload the
+video again in the lesson editor instead, which creates an asset with the policy the lesson needs.
+Every remedy staff see, on both admin surfaces and in the webhook refusals, is derived from the
+lesson's state in `packages/shared/src/video-remedy.ts`, so they cannot drift.
 
 #### Uploading from the lesson editor
 

@@ -371,7 +371,7 @@ the reason it exists is stated with it.
   choice that cannot leak; the cost on a PAID -> FREE -> PAID round trip is a redelivery of
   `video.asset.ready`, which restores the same signed-only id. That is why the admin copy states
   the rule flatly and states both the public-policy claim and the disclosure as conditions, and
-  why its remedy names redelivery before re-creating the asset. Reproduced end to end
+  why its remedy names redelivery before a new upload. Reproduced end to end
   against the built API on a real Postgres before the fix: anonymous `/programs` and
   `/lessons/:id` handed over the id and the plain url, the admin PATCH set PAID, `/programs`
   correctly went quiet, and the row still held that exact id. Clearing it forces the only fix
@@ -659,10 +659,10 @@ the asset id, the handler logs "No lesson matches" and answers 201 so Mux never 
 lesson editor's direct upload (below) stores the upload id before the file exists, so it does
 not have this window. Nothing re-reconciles that, on purpose - resolving the asset from Mux at save time
 is the separately tracked `diaz-mux-id-write-validation`. Both admin surfaces name the remedy
-instead, from one shared component (`AwaitingMuxPlaybackNote`) so they cannot drift: redeliver
-`video.asset.ready` from the Mux dashboard, which only completes an asset whose playback policy
-the access level accepts - otherwise the fix is the asset, signed-only for PAID and public for
-FREE.
+instead, derived by `videoRemedy` in `packages/shared/src/video-remedy.ts` so they cannot drift:
+redeliver `video.asset.ready` from the Mux dashboard, which only completes an asset whose playback
+policy the access level accepts, or upload the video again in the lesson editor, which always
+picks that policy.
 
 "Blank" means what the database means by it, and that is narrower than JavaScript's.
 `lesson_video_provider_consistency_chk` asks `NULLIF(TRIM(<column>), '')`, and Postgres `TRIM()`
