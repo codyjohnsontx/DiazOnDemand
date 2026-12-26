@@ -33,6 +33,8 @@ function lessonRow(row: Record<string, unknown> = {}) {
     muxUploadId: null,
     muxVideoError: null,
     youtubeVideoId: null as string | null,
+    // Not a column yet; the ready handler reads it once lessons record retired ids.
+    retiredMuxPlaybackIds: [] as string[],
     tags: [],
     ...row,
   };

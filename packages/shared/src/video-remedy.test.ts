@@ -84,6 +84,15 @@ describe('videoRemedy', () => {
   });
 });
 
+describe('formatVideoRemedy', () => {
+  it('offers the fallback as an alternative to a shortcut, and alone without one', () => {
+    const remedy = { rule: 'Rule.', shortcut: 'Try this if it fits.', fallback: 'Do that.' };
+
+    expect(formatVideoRemedy(remedy)).toBe('Rule. Try this if it fits. Or do that.');
+    expect(formatVideoRemedy({ ...remedy, shortcut: null })).toBe('Rule. Do that.');
+  });
+});
+
 describe('muxAssetRemedy', () => {
   it.each([
     [AccessLevel.PAID, 'PUBLIC', false],
@@ -110,7 +119,7 @@ describe('youTubeToMuxRemedy', () => {
       expectShape(remedy);
       // Saving as Mux is refused without an asset ID, so only a stored one offers it.
       expect(remedy.shortcut !== null).toBe(row.muxAssetId !== null);
-      expect(remedy.fallback).toContain('set Video source to No video source');
+      expect(remedy.fallback).toContain('Set Video source to No video source');
     },
   );
 });
@@ -129,7 +138,9 @@ describe('the texts around a save', () => {
 
     expect(PREMIUM_WARNINGS[VideoProvider.MUX].rule).toContain('it cannot be recalled');
     expect(status).not.toContain('cannot be recalled');
-    expect(status).toContain(formatVideoRemedy(videoRemedy(saved)));
+    // With an asset kept, the waiting note on the same page carries the remedy.
+    expect(status.includes(formatVideoRemedy(videoRemedy(saved)))).toBe(asset === null);
+    expect(status.includes('under Lesson video')).toBe(asset !== null);
     expect(status.includes('was reset to No video source')).toBe(asset === null);
   });
 });

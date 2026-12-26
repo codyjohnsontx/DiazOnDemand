@@ -98,13 +98,13 @@ function assetRemedy({ accessLevel, assetIdStored, policy }: RemedyState): Video
  */
 function leaveYouTubeRemedy({ accessLevel, assetIdStored }: RemedyState): VideoRemedy {
   return {
-    rule: 'This lesson uses a YouTube video, and a lesson cannot use YouTube and Mux at once.',
+    rule: 'This lesson uses a YouTube video, which has to be removed before it can take a Mux one.',
     shortcut: assetIdStored
       ? `If the stored Mux asset ${REQUIRED_ASSET[accessLevel].condition}, set Video source to Mux ` +
         'playback and save, then redeliver video.asset.ready from the Mux dashboard.'
       : null,
     fallback:
-      'To use Mux instead, set Video source to No video source in the lesson editor and save, then ' +
+      'Set Video source to No video source in the lesson editor and save, then ' +
       'upload the video there. Members see the lesson as not filmed until the new video is ready.',
   };
 }
@@ -112,7 +112,7 @@ function leaveYouTubeRemedy({ accessLevel, assetIdStored }: RemedyState): VideoR
 /** A YouTube lesson has no upload control; saving it is what drops the Mux upload. */
 function dropMuxUploadRemedy(): VideoRemedy {
   return {
-    rule: 'This lesson uses a YouTube video, so this Mux upload does not affect it.',
+    rule: 'This lesson uses a YouTube video, so the Mux upload does not affect it.',
     shortcut: null,
     fallback: 'Save the lesson in the lesson editor to clear this message.',
   };
@@ -132,7 +132,7 @@ const REMEDIES: Record<
       rule: 'Mux is waiting for the file.',
       shortcut: 'If it is still being sent, leave that page open until it finishes.',
       fallback:
-        'To start over, choose the file again in the lesson editor; the earlier upload link expires on its own.',
+        'Choose the file again in the lesson editor to start over; the earlier upload link expires on its own.',
     }),
     YOUTUBE: dropMuxUploadRemedy,
   },
@@ -172,8 +172,11 @@ export function muxAssetRemedy(
   return assetRemedy({ accessLevel, assetIdStored: true, policy });
 }
 
+/** Joined with "Or", so a fallback after a shortcut reads as an alternative, not a second step. */
 export function formatVideoRemedy({ rule, shortcut, fallback }: VideoRemedy): string {
-  return [rule, shortcut, fallback].filter(Boolean).join(' ');
+  return shortcut === null
+    ? `${rule} ${fallback}`
+    : `${rule} ${shortcut} Or ${fallback.charAt(0).toLowerCase()}${fallback.slice(1)}`;
 }
 
 /** What staff need to know before saving a lesson as premium, by what it plays now. */
@@ -201,16 +204,21 @@ export const PREMIUM_WARNINGS = {
   [VideoProvider.NONE]: null,
 } satisfies Record<VideoProvider, VideoRemedy | null>;
 
-/** After a save that cleared the playback id. The reason was given before it, in `PREMIUM_WARNINGS`. */
+/**
+ * After a save that cleared the playback id. The reason was given before it, in
+ * `PREMIUM_WARNINGS`. Every state but NONE shows its remedy as the note under the
+ * editor's Lesson video heading, so the status points there instead of repeating it.
+ */
 export function premiumClearStatus(saved: LessonVideoRow): string {
   const reset = isStoredIdentifierAbsent(saved.muxAssetId)
     ? ' Video source was reset to No video source, because the lesson had no Mux asset ID to keep.'
     : '';
+  const next =
+    resolveLessonVideoState(saved).state === LessonVideoState.NONE
+      ? formatVideoRemedy(videoRemedy(saved))
+      : 'The steps to get the video back are under Lesson video.';
 
-  return (
-    `Lesson saved as premium, and the Mux playback ID was cleared.${reset} ` +
-    formatVideoRemedy(videoRemedy(saved))
-  );
+  return `Lesson saved as premium, and the Mux playback ID was cleared.${reset} ${next}`;
 }
 
 /** For a lesson that is not a YouTube lesson while the form's unsaved Video source says YouTube. */
