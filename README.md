@@ -771,31 +771,41 @@ stripe listen --forward-to localhost:4000/webhooks/stripe
 - Lessons store `muxAssetId` and `muxPlaybackId`.
 - API returns `playbackUrl` for clients to treat as an opaque playback source.
 - Free lessons use a public playback URL; premium lessons use a signed playback URL.
-- **A `PAID` lesson's provider identifiers are withheld from every unauthenticated payload.**
+- **A `PAID` lesson's provider identifiers are withheld from every non-admin payload.**
+  This is the full text of the rule; `AGENTS.md` carries only the short form.
   `/programs`, `/programs/:id` and `/courses/:id` need no authentication, and neither
-  identifier is a name for a video, each is the whole address of one: on an asset uploaded
-  with a `public` playback policy, `https://stream.mux.com/<id>.m3u8` plays for anyone
+  playback identifier is a name for a video, each is the whole address of one: on an asset
+  uploaded with a `public` playback policy, `https://stream.mux.com/<id>.m3u8` plays for anyone
   holding it, and a YouTube video id plays at youtube.com for anyone holding it unless that
   video is Private. So `publicVideoIdentifiers` in
   `apps/api/src/content/lesson-presentation.ts` nulls `muxPlaybackId` and `youtubeVideoId`
   together for premium lessons, on both the summary and the detail payload - one rule for every
-  provider, so a new one cannot be added past it. `muxAssetId` is listed in the same function
-  and answered null at every access level: it is admin-only, and it belongs there so the rule
-  covers every stored provider identifier rather than only the two that address a stream.
-  The entitlement-gated handles built in `mapLessonDetail` are what an entitled member watches
-  with: the signed `playbackUrl` for Mux, the `embedUrl` for YouTube. `mapAdminLessonSummary`
-  puts the real ids back for the `ADMIN`/`COACH`-guarded admin routes, which is where admins
-  type them in. A `FREE` lesson's playback identifiers stay public on purpose, subject to one
-  limit that applies at every access level: `publicVideoIdentifiers` emits only the identifier
-  of the provider the lesson actually resolves to, so an id the read path refuses - see
-  "Catalogue Video States" above - is never handed out, and neither is an id belonging to a
-  provider the lesson does not play on.
-  Withholding the id on the detail payload is also what keeps signed playback working:
-  measured against `@mux/mux-player` 3.11.4 in Chrome, a player handed both a `playbackId`
-  and a signed `src` requests `stream.mux.com/<id>.m3u8?redundant_streams=true` and drops
-  the token entirely. The web player passes the id only when `src` carries no token for it
-  to drop, and the mobile player prefers `playbackUrl`, but they deploy separately from the
-  API, so neither substitutes for withholding the id.
+  provider, so a new one cannot be added past it. That completeness is the property, not the
+  exposure of any one field: add a new identifier to that function or it is not covered.
+  `muxAssetId` is listed there too and answered null at every access level, because it is
+  admin-only. It addresses no stream, but `mapLessonDetail` used to read it straight off the
+  row, and routing it through the gate was worth doing for the property alone. `muxUploadId`,
+  also admin-only, is the one stored identifier the function does not list: no public payload
+  has a field for it, and only `mapAdminLessonSummary` adds it.
+  Nothing in `admin.service.ts` ties `accessLevel` to `videoProvider`, so a premium YouTube
+  lesson can be saved even though every seeded YouTube lesson is `FREE`; that is why the rule
+  covers both providers.
+  The handles built in `mapLessonDetail`, behind the 402 in `ContentService.getLesson`, are what
+  an entitled member watches with: the signed `playbackUrl` for Mux, the `embedUrl` for YouTube.
+  `mapAdminLessonSummary` puts the real ids back for the `ADMIN`/`COACH`-guarded admin routes
+  only, which is where admins type them in. A `FREE` lesson's playback identifiers stay public on
+  purpose, subject to one limit that applies at every access level: `publicVideoIdentifiers`
+  emits only the identifier of the provider the lesson actually resolves to, so an id the read
+  path refuses - see "Catalogue Video States" above - is never handed out, and neither is an id
+  belonging to a provider the lesson does not play on.
+  Withholding the Mux id on the detail payload has a second, independent reason: it keeps signed
+  playback working. Measured against `@mux/mux-player` 3.11.4 in Chrome, a player handed both a
+  `playbackId` and a signed `src` requests `stream.mux.com/<id>.m3u8?redundant_streams=true` and
+  drops the token entirely, byte-identical to the request it makes with no `src` at all. The web
+  player passes the id only when `src` carries no token for it to drop, and the mobile player
+  prefers `playbackUrl`, so neither can drop a signed token today, but they deploy separately
+  from the API, so neither substitutes for withholding the id. Restoring it to a premium payload
+  would widen the exposure and silently switch signed playback off in any client that passes both.
 - **Flipping a lesson from `FREE` to `PAID` clears its stored `muxPlaybackId`.** Withholding an
   id from later callers is not the same act as retiring one, and nothing on the row records which
   playback policy the asset carries, so the flip clears the id rather than carry it into premium
