@@ -1073,11 +1073,11 @@ export class WebhooksService {
     if (refusal) {
       // Refused rather than accepted, and noisily rather than quietly. The
       // asset was uploaded with the wrong playback policy, which is a mistake
-      // only a human can correct in Mux - so this fails the delivery, which
+      // only a human can correct - so this fails the delivery, which
       // puts it in the Mux dashboard as a failed webhook next to the asset that
       // caused it. Answering 201 and silently leaving the lesson alone would
-      // hide the problem from everybody. Mux redelivers, so a correctly
-      // configured asset in place of this one is all it takes to recover.
+      // hide the problem from everybody. Mux retrying this delivery does not
+      // help: a replacement asset has its own id and sends its own event.
       const offered = playbackIds.map((entry) => entry.policy ?? 'unknown').join(', ') || 'none';
 
       this.logger.error(

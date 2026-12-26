@@ -503,7 +503,14 @@ export default function AdminLessonDetailPage() {
           </Field>
           {showMuxAssetIdField ? (
             <Field
-              help="Filled in by an upload above, or paste the ID of an asset that already exists in Mux. Either way the Mux webhook fills in the playback ID and duration once the asset finishes encoding."
+              help={
+                <>
+                  The Mux asset behind this lesson&apos;s video. An upload fills it in.{' '}
+                  {isStoredIdentifierAbsent(lesson.muxAssetId)
+                    ? missingMuxIdentifierRemedy(form.accessLevel).shortcut
+                    : null}
+                </>
+              }
               htmlFor={muxAssetInputId}
               label="Mux asset ID"
             >
